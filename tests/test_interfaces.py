@@ -56,6 +56,17 @@ def test_cli_missing_key_exit_code() -> None:
     assert "BRAVE_SEARCH_API_KEY" in result.output
 
 
+def test_anonymous_get_root_returns_sign_in_html(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("CURSOR_APP_ID", "app_test")
+    from community_scout.interfaces.web import app as web_app
+
+    client = TestClient(web_app)
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "Sign in to Grok Build" in response.text
+
+
 def test_api_rejects_anonymous_when_deployed(
     service: ScoutService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -64,7 +75,7 @@ def test_api_rejects_anonymous_when_deployed(
     monkeypatch.setenv("CURSOR_APP_ID", "app_test")
     try:
         client = TestClient(api_module.app)
-        assert client.get("/audiences").status_code == 401
+        assert client.get("/audiences", headers={"accept": "application/json"}).status_code == 401
     finally:
         api_module.app.dependency_overrides.clear()
 
