@@ -4,8 +4,8 @@ Guidance for AI agents that **use** this tool and for agents that **change** thi
 
 ## Using the tool
 
-Prefer the MCP server (`scout mcp`, see `mcp.example.json`). The same operations exist on the
-HTTP API (`scout api`) and the CLI (`--json` on every command).
+Prefer the MCP server (`scout mcp`, see `mcp.example.json`), the desktop UI (`scout ui`), or the
+HTTP API (`scout api`). The CLI exposes the same operations with `--json` on every command.
 
 Rules:
 
