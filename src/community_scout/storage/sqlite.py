@@ -108,6 +108,32 @@ class SqliteStore:
                     ),
                 )
 
+    def sum_usd_since(
+        self, started_at_iso: str, *, exclude_providers: frozenset[str] | None = None
+    ) -> float:
+        query = "SELECT COALESCE(SUM(usd_high), 0) AS total FROM runs WHERE started_at >= ?"
+        params: list[Any] = [started_at_iso]
+        if exclude_providers:
+            placeholders = ",".join("?" * len(exclude_providers))
+            query += f" AND provider NOT IN ({placeholders})"
+            params.extend(sorted(exclude_providers))
+        with self._conn() as conn:
+            row = conn.execute(query, params).fetchone()
+        return float(row["total"] if row else 0.0)
+
+    def count_paid_runs_since(
+        self, started_at_iso: str, *, exclude_providers: frozenset[str] = frozenset({"fake"})
+    ) -> int:
+        placeholders = ",".join("?" * len(exclude_providers)) or "''"
+        query = (
+            "SELECT COUNT(*) AS cnt FROM runs WHERE started_at >= ? "
+            f"AND provider NOT IN ({placeholders})"
+        )
+        params: list[Any] = [started_at_iso, *sorted(exclude_providers)]
+        with self._conn() as conn:
+            row = conn.execute(query, params).fetchone()
+        return int(row["cnt"] if row else 0)
+
     def list_runs(self, limit: int = 20) -> list[dict[str, Any]]:
         with self._conn() as conn:
             rows = conn.execute(

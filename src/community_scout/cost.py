@@ -14,11 +14,29 @@ DEFAULT_KEEP_RATIO = 0.33
 WEB_SEARCH_YIELD = 0.5
 
 
-class BudgetExceededError(RuntimeError):
-    def __init__(self, estimate: CostEstimate, limit: float) -> None:
+class DailyRunLimitExceededError(RuntimeError):
+    def __init__(self, limit: int) -> None:
         super().__init__(
-            f"Estimated cost up to ${estimate.usd_high:.2f} exceeds the budget of ${limit:.2f}. "
-            "Lower max_items/queries, raise SCOUT_MAX_SPEND_USD, or force the run."
+            f"Paid search limit of {limit} runs in the last 24 hours is reached. Try again later."
+        )
+        self.limit = limit
+
+
+class BudgetExceededError(RuntimeError):
+    def __init__(
+        self,
+        estimate: CostEstimate,
+        limit: float,
+        *,
+        message: str | None = None,
+    ) -> None:
+        super().__init__(
+            message
+            or (
+                f"Estimated cost up to ${estimate.usd_high:.2f} exceeds the "
+                f"budget of ${limit:.2f}. Lower max_items/queries, raise "
+                "SCOUT_MAX_SPEND_USD, or force the run."
+            )
         )
         self.estimate = estimate
         self.limit = limit
@@ -27,6 +45,20 @@ class BudgetExceededError(RuntimeError):
 def check_budget(estimate: CostEstimate, limit: float) -> None:
     if estimate.usd_high > limit:
         raise BudgetExceededError(estimate, limit)
+
+
+def check_daily_budget(estimate: CostEstimate, spent_usd: float, daily_limit: float) -> None:
+    projected = spent_usd + estimate.usd_high
+    if projected > daily_limit:
+        raise BudgetExceededError(
+            estimate,
+            daily_limit,
+            message=(
+                f"Estimated cost up to ${estimate.usd_high:.2f} would bring the last 24 hours "
+                f"to ${projected:.2f}, above the daily cap of ${daily_limit:.2f}. "
+                "Try again later or lower max_items/queries."
+            ),
+        )
 
 
 def _price(app: AppConfig, provider: str, key: str) -> tuple[float, float]:

@@ -180,7 +180,11 @@ def _build_dashboard(*, hosted: bool) -> None:
                 return
             allow_force = (not hosted) and force_budget.value
             report = await asyncio.to_thread(
-                STATE.service.search, req, allow_force=allow_force
+                STATE.service.search,
+                req,
+                allow_force=allow_force,
+                confine_exports=hosted,
+                enforce_daily_budget=hosted,
             )
             STATE.last_report = report
             refresh_grid(report)

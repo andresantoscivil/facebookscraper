@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -10,12 +11,18 @@ from pydantic import BaseModel, Field
 from community_scout.audience.profile import AudienceProfile, list_audiences, load_audience
 from community_scout.audience.query_builder import build_queries
 from community_scout.config import Settings, load_settings
-from community_scout.cost import DEFAULT_KEEP_RATIO, project_cost
+from community_scout.cost import (
+    DEFAULT_KEEP_RATIO,
+    DailyRunLimitExceededError,
+    check_daily_budget,
+    project_cost,
+)
 from community_scout.http import HttpClient
 from community_scout.models import CostEstimate, RunReport
 from community_scout.pipeline import Pipeline
 from community_scout.providers.registry import create_discovery, create_enricher, provider_status
 from community_scout.storage.exporters import export_results
+from community_scout.storage.safe_exports import resolve_safe_export
 from community_scout.storage.sqlite import SqliteStore
 
 
@@ -78,16 +85,28 @@ class ScoutService:
         pipeline, queries, max_items = self._pipeline(request)
         return pipeline.estimate(queries, max_items)
 
-    def search(self, request: SearchRequest, *, allow_force: bool = False) -> RunReport:
+    def search(
+        self,
+        request: SearchRequest,
+        *,
+        allow_force: bool = False,
+        confine_exports: bool = True,
+        enforce_daily_budget: bool = False,
+    ) -> RunReport:
         pipeline, queries, max_items = self._pipeline(request)
         configured_cap = self.settings.app.budget.max_spend_usd
-        requested = (
-            request.max_spend_usd
-            if request.max_spend_usd is not None
-            else configured_cap
-        )
+        requested = request.max_spend_usd if request.max_spend_usd is not None else configured_cap
         budget = min(requested, configured_cap)
         capped_items = min(max_items, self.settings.app.pipeline.max_items)
+        if enforce_daily_budget and not request.dry_run:
+            estimate = pipeline.estimate(queries, capped_items)
+            since = (datetime.now(UTC) - timedelta(hours=24)).isoformat()
+            budget_cfg = self.settings.app.budget
+            spent = self.store.sum_usd_since(since, exclude_providers=frozenset({"fake"}))
+            check_daily_budget(estimate, spent, budget_cfg.daily_max_spend_usd)
+            paid_runs = self.store.count_paid_runs_since(since)
+            if paid_runs >= budget_cfg.max_paid_runs_per_day:
+                raise DailyRunLimitExceededError(budget_cfg.max_paid_runs_per_day)
         report = pipeline.run(
             queries,
             max_items=capped_items,
@@ -98,7 +117,12 @@ class ScoutService:
         if not report.dry_run:
             self.store.save_run(report)
             if request.export_path:
-                export_results(report.results, request.export_path)
+                export_target = (
+                    resolve_safe_export(self.settings.app.exports_dir, request.export_path)
+                    if confine_exports
+                    else Path(request.export_path)
+                )
+                export_results(report.results, export_target)
         return report
 
     def project(
@@ -126,8 +150,13 @@ class ScoutService:
     def top_communities(self, limit: int = 50, min_score: float = 0.0) -> list[dict[str, Any]]:
         return self.store.top_communities(limit, min_score)
 
-    def export_run(self, run_id: str, path: str | Path) -> Path:
+    def export_run(self, run_id: str, path: str | Path, *, confine_exports: bool = True) -> Path:
         report = self.run(run_id)
         if report is None:
             raise LookupError(f"Run '{run_id}' not found")
-        return export_results(report.results, path)
+        target = (
+            resolve_safe_export(self.settings.app.exports_dir, str(path))
+            if confine_exports
+            else Path(path)
+        )
+        return export_results(report.results, target)

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from community_scout import __version__
 from community_scout.auth.cursor_identity import IdentityError, require_identity
-from community_scout.cost import DEFAULT_KEEP_RATIO, BudgetExceededError
+from community_scout.cost import DEFAULT_KEEP_RATIO, BudgetExceededError, DailyRunLimitExceededError
 from community_scout.providers.base import ProviderError
 from community_scout.service import ScoutService, SearchRequest
 
@@ -85,12 +85,20 @@ def cost_projection(
 
 @api.post("/search")
 def search(request: SearchRequest, service: ScoutService = Depends(get_service)) -> dict[str, Any]:
+    sanitized = request.model_copy(update={"export_path": None, "force": False})
     try:
-        report = service.search(request, allow_force=False)
+        report = service.search(
+            sanitized,
+            allow_force=False,
+            confine_exports=True,
+            enforce_daily_budget=True,
+        )
     except BudgetExceededError as exc:
         raise HTTPException(
             status_code=402, detail={"error": str(exc), "estimate": exc.estimate.summary()}
         ) from exc
+    except DailyRunLimitExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except (ValueError, FileNotFoundError) as exc:

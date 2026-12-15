@@ -244,7 +244,7 @@ def search(
         raise typer.Abort()
 
     try:
-        report = service.search(request, allow_force=force)
+        report = service.search(request, allow_force=force, confine_exports=False)
     except (BudgetExceededError, ProviderError) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=2) from exc
@@ -316,7 +316,7 @@ def export(
     run_id: str = typer.Option("latest", "--run", help="Run id"),
 ) -> None:
     """Export a run's results to a file."""
-    written = _service(ctx).export_run(run_id, path)
+    written = _service(ctx).export_run(run_id, path, confine_exports=False)
     typer.echo(f"Wrote {written}")
 
 

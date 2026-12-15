@@ -18,6 +18,8 @@ class PriceRange(BaseModel):
 
 class BudgetConfig(BaseModel):
     max_spend_usd: float = 5.0
+    daily_max_spend_usd: float = 5.0
+    max_paid_runs_per_day: int = 10
 
 
 class PipelineConfig(BaseModel):

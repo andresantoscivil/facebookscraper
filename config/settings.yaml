@@ -10,7 +10,9 @@ db_path: data/scout.db
 exports_dir: exports
 
 budget:
-  max_spend_usd: 5.00   # a run whose high estimate exceeds this is refused unless forced
+  max_spend_usd: 5.00          # per-run cap (refused unless forced on CLI)
+  daily_max_spend_usd: 5.00    # rolling 24h cap for hosted HTTP searches
+  max_paid_runs_per_day: 10    # paid runs (non-fake provider) per rolling 24h on HTTP
 
 pipeline:
   max_items: 300                # candidate groups to request from the discovery provider

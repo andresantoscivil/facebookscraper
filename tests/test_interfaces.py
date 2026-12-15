@@ -69,6 +69,21 @@ def test_api_rejects_anonymous_when_deployed(
         api_module.app.dependency_overrides.clear()
 
 
+def test_api_search_ignores_export_path(service: ScoutService, tmp_path: Path) -> None:
+    target = tmp_path / "owned.csv"
+    api_module.app.dependency_overrides[api_module.get_service] = lambda: service
+    try:
+        client = TestClient(api_module.app)
+        response = client.post(
+            "/search",
+            json={"niches": ["fishing"], "export_path": str(target)},
+        )
+        assert response.status_code == 200
+        assert not target.exists()
+    finally:
+        api_module.app.dependency_overrides.clear()
+
+
 def test_search_ignores_force_from_http(service: ScoutService) -> None:
     service.settings.app.budget.max_spend_usd = 1.0
     api_module.app.dependency_overrides[api_module.get_service] = lambda: service
