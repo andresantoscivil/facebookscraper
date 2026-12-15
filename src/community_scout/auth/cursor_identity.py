@@ -74,23 +74,37 @@ def _verify_token(token: str, *, source: Literal["v2", "person", "forwarded"]) -
         return Identity(verified=False, reason="malformed_token")
 
     issuer = _issuer()
+
+    def _audience_ok(aud_claim: object) -> bool:
+        if aud_claim == app_id:
+            return True
+        if isinstance(aud_claim, list):
+            return app_id in aud_claim
+        return False
+
     try:
         signing_key = _jwks_client(issuer).get_signing_key_from_jwt(token)
         claims = jwt.decode(
             token,
             signing_key.key,
             algorithms=["RS256"],
-            audience=app_id,
             issuer=issuer,
             leeway=CLOCK_TOLERANCE_SECONDS,
-            options={"require": ["exp", "sub"]},
+            options={"verify_aud": False, "require": ["exp", "sub"]},
         )
+    except jwt.ExpiredSignatureError:
+        return Identity(verified=False, reason="expired")
+    except jwt.InvalidIssuerError:
+        return Identity(verified=False, reason="wrong_issuer")
     except jwt.PyJWTError:
         return Identity(verified=False, reason="bad_signature")
     except httpx.HTTPError:
         return Identity(verified=False, reason="issuer_unreachable")
     except Exception:
         return Identity(verified=False, reason="malformed_token")
+
+    if not _audience_ok(claims.get("aud")):
+        return Identity(verified=False, reason="wrong_audience")
 
     if source == "v2":
         kind = claims.get("kind")

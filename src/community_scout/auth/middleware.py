@@ -11,6 +11,28 @@ from community_scout.auth.cursor_identity import get_identity
 
 PUBLIC_PATHS = {"/health"}
 
+# REST JSON routes (NiceGUI dashboard calls ScoutService in-process, not these paths).
+_API_PATHS = frozenset(
+    {
+        "/providers",
+        "/audiences",
+        "/estimate",
+        "/cost-projection",
+        "/search",
+        "/runs",
+        "/communities",
+    }
+)
+
+
+def _requires_identity(path: str) -> bool:
+    if path in PUBLIC_PATHS:
+        return False
+    if path in _API_PATHS:
+        return True
+    return path.startswith("/runs/")
+
+
 _SIGN_IN_HTML = """<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -54,11 +76,11 @@ def install_identity_middleware(app: object) -> None:
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
-        if request.url.path in PUBLIC_PATHS:
-            return await call_next(request)
-
+        path = request.url.path
         identity = await get_identity(request)
-        if not identity.verified:
+        if identity.verified:
+            request.state.cursor_identity = identity
+        elif _requires_identity(path):
             if request.method in ("GET", "HEAD") and not _wants_json(request):
                 return HTMLResponse(
                     _SIGN_IN_HTML,
@@ -70,7 +92,6 @@ def install_identity_middleware(app: object) -> None:
                 status_code=401,
                 headers={"cache-control": "private, no-store"},
             )
-        request.state.cursor_identity = identity
         response = await call_next(request)
         response.headers.setdefault("cache-control", "private, no-store")
         return response

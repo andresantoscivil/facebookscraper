@@ -56,7 +56,8 @@ def test_cli_missing_key_exit_code() -> None:
     assert "BRAVE_SEARCH_API_KEY" in result.output
 
 
-def test_anonymous_get_root_returns_sign_in_html(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_anonymous_get_root_not_identity_gated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dashboard HTML is served without the identity header (Grok gate + in-process UI)."""
     monkeypatch.setenv("VERCEL", "1")
     monkeypatch.setenv("CURSOR_APP_ID", "app_test")
     from community_scout.interfaces.web import app as web_app
@@ -64,7 +65,7 @@ def test_anonymous_get_root_returns_sign_in_html(monkeypatch: pytest.MonkeyPatch
     client = TestClient(web_app)
     response = client.get("/")
     assert response.status_code == 200
-    assert "Sign in to Grok Build" in response.text
+    assert "Sign in to Grok Build" not in response.text
 
 
 def test_api_rejects_anonymous_when_deployed(
