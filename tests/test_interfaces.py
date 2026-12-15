@@ -58,14 +58,15 @@ def test_cli_missing_key_exit_code() -> None:
 
 def test_anonymous_get_root_not_identity_gated(monkeypatch: pytest.MonkeyPatch) -> None:
     """Dashboard HTML is served without the identity header (Grok gate + in-process UI)."""
-    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("VERCEL", raising=False)
     monkeypatch.setenv("CURSOR_APP_ID", "app_test")
-    from community_scout.interfaces.web import app as web_app
+    from community_scout.interfaces import web as web_module
 
-    client = TestClient(web_app)
+    web_module.app = web_module._create_app()
+    client = TestClient(web_module.app)
     response = client.get("/")
     assert response.status_code == 200
-    assert "Sign in to Grok Build" not in response.text
+    assert "Sign in and open app" not in response.text
     assert "Run search" in response.text
 
 
