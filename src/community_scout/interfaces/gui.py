@@ -272,9 +272,13 @@ def _build_dashboard(*, hosted: bool) -> None:
             with ui.tab_panel(search_tab):
                 with ui.row().classes("w-full gap-4 flex-wrap"):
                     with ui.column().classes("min-w-72 gap-2 flex-grow"):
+                        auds = STATE.service.audiences()
+                        default_aud: str | None = STATE.service.settings.app.default_audience
+                        if default_aud not in auds:
+                            default_aud = auds[0] if auds else None
                         audience_select = ui.select(
-                            STATE.service.audiences(),
-                            value=STATE.service.settings.app.default_audience,
+                            auds,
+                            value=default_aud,
                             label="Audience",
                         ).classes("w-full")
                         provider_select = ui.select(

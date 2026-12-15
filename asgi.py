@@ -58,4 +58,8 @@ def _load_app() -> FastAPI:
 try:
     app = _load_app()
 except Exception:
+    import sys
+    import traceback
+
+    traceback.print_exc(file=sys.stderr)
     app = _minimal_app()

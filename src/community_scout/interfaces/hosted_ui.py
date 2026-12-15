@@ -1,0 +1,151 @@
+"""Server-rendered dashboard for serverless hosting (no NiceGUI / WebSockets)."""
+
+from __future__ import annotations
+
+import html
+from functools import lru_cache
+
+from fastapi import FastAPI, Form
+from fastapi.responses import HTMLResponse
+
+from community_scout.cost import BudgetExceededError
+from community_scout.providers.base import ProviderError
+from community_scout.service import ScoutService, SearchRequest
+
+_STYLE = """
+body{font-family:system-ui;background:#0f1419;color:#e2e8f0;margin:0;padding:1rem}
+main{max-width:56rem;margin:0 auto}
+.card{background:#1a2332;border-radius:12px;padding:1rem;margin:1rem 0}
+label{display:block;margin-top:.75rem;font-size:.875rem;color:#94a3b8}
+input,select,button{font:inherit;padding:.5rem;border-radius:8px;border:1px solid #334155;
+background:#0f1419;color:#e2e8f0}
+button{background:#2563eb;border-color:#2563eb;cursor:pointer;margin-top:1rem}
+button:hover{background:#1d4ed8}
+table{width:100%;border-collapse:collapse;font-size:.875rem;margin-top:1rem}
+th,td{border-bottom:1px solid #334155;padding:.5rem;text-align:left}
+th{color:#94a3b8;font-weight:600}
+a{color:#60a5fa}
+.error{color:#f87171}
+.ok{color:#4ade80}
+.row{display:flex;flex-wrap:wrap;gap:1rem}
+.row>*{flex:1;min-width:12rem}
+"""
+
+
+@lru_cache(maxsize=1)
+def _service() -> ScoutService:
+    return ScoutService()
+
+
+def _page(body: str, *, title: str = "Facebook Community Scout") -> HTMLResponse:
+    doc = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>{html.escape(title)}</title>
+<style>{_STYLE}</style></head><body><main>
+<h1>Facebook Community Scout</h1>
+{body}
+</main></body></html>"""
+    return HTMLResponse(doc, headers={"cache-control": "private, no-store"})
+
+
+def mount_hosted_ui(app: FastAPI) -> None:
+    svc = _service()
+    audiences = svc.audiences()
+    default_audience = svc.settings.app.default_audience
+    if default_audience not in audiences:
+        default_audience = audiences[0] if audiences else ""
+
+    niche_names = (
+        [n.name for n in svc.audience(default_audience or None).niches] if audiences else []
+    )
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def home() -> HTMLResponse:
+        aud_opts = "".join(
+            f'<option value="{html.escape(a)}"'
+            f"{' selected' if a == default_audience else ''}>{html.escape(a)}</option>"
+            for a in audiences
+        )
+        provider = svc.settings.app.provider
+        body = f"""
+<div class="card">
+<p class="ok">Signed in via Grok Build. Sample data uses the <b>fake</b> provider until
+<b>SCOUT_PROVIDER</b> and API keys are set in Apps → App Secrets.</p>
+<form method="post" action="/run-search">
+<div class="row">
+<div><label>Audience</label><select name="audience">{aud_opts}</select></div>
+<div><label>Provider</label>
+<select name="provider">
+<option value="fake"{" selected" if provider == "fake" else ""}>fake</option>
+<option value="apify"{" selected" if provider == "apify" else ""}>apify</option>
+<option value="serpapi"{" selected" if provider == "serpapi" else ""}>serpapi</option>
+<option value="brave"{" selected" if provider == "brave" else ""}>brave</option>
+</select></div>
+</div>
+<label>Niche (optional)</label>
+<select name="niche">
+<option value="">All niches</option>
+{"".join(f'<option value="{html.escape(n)}">{html.escape(n)}</option>' for n in niche_names)}
+</select>
+<label>Max spend (USD)</label>
+<input type="number" name="max_spend" step="0.5" min="0"
+ value="{svc.settings.app.budget.max_spend_usd}"/>
+<label><input type="checkbox" name="dry_run" value="1"/>
+ Dry run only (estimate, no API calls)</label>
+<button type="submit">Run search</button>
+</form>
+</div>"""
+        return _page(body)
+
+    @app.post("/run-search", response_class=HTMLResponse, include_in_schema=False)
+    async def run_search(
+        audience: str = Form(""),
+        provider: str = Form("fake"),
+        niche: str = Form(""),
+        max_spend: float = Form(5.0),
+        dry_run: str | None = Form(None),
+    ) -> HTMLResponse:
+        req = SearchRequest(
+            audience=audience or None,
+            provider=provider,
+            niches=[niche] if niche else None,
+            max_spend_usd=max_spend,
+            dry_run=dry_run == "1",
+        )
+        try:
+            if req.dry_run:
+                est = svc.estimate(req)
+                est_html = (
+                    "<ul>"
+                    + "".join(
+                        f"<li>{html.escape(line.provider)} ({line.role}): "
+                        f"${line.usd_low:.2f}-${line.usd_high:.2f}</li>"
+                        for line in est.lines
+                    )
+                    + "</ul>"
+                )
+                body = f'<div class="card"><h2>Dry run estimate</h2><p>${est.usd_low:.2f}-'
+                body += f"${est.usd_high:.2f} USD</p>{est_html}"
+                body += '<p><a href="/">← Back</a></p></div>'
+                return _page(body)
+            report = svc.search(req, enforce_daily_budget=True)
+            rows = "".join(
+                f"<tr><td>{item.rank}</td><td>{item.score.total:.1f}</td>"
+                f"<td>{html.escape(item.community.name)}</td>"
+                f"<td>{item.community.member_count or '?'}</td>"
+                f'<td><a href="{html.escape(item.community.url)}" target="_blank" rel="noopener">'
+                f"link</a></td></tr>"
+                for item in report.results[:50]
+            )
+            body = f"""<div class="card"><h2>Results</h2>
+<p>Run <code>{html.escape(report.run_id)}</code> — kept {report.kept} of {report.candidates}.</p>
+<table><thead><tr><th>#</th><th>Score</th><th>Group</th><th>Members</th><th>URL</th></tr></thead>
+<tbody>{rows}</tbody></table>
+<p><a href="/">← New search</a></p></div>"""
+            return _page(body)
+        except (BudgetExceededError, ProviderError, ValueError) as exc:
+            return _page(
+                f'<div class="card error"><p>{html.escape(str(exc))}</p>'
+                f'<p><a href="/">← Back</a></p></div>'
+            )

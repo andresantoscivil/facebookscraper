@@ -66,6 +66,7 @@ def test_anonymous_get_root_not_identity_gated(monkeypatch: pytest.MonkeyPatch) 
     response = client.get("/")
     assert response.status_code == 200
     assert "Sign in to Grok Build" not in response.text
+    assert "Run search" in response.text
 
 
 def test_api_rejects_anonymous_when_deployed(
