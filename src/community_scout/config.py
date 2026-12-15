@@ -87,12 +87,24 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
+def project_home() -> Path:
+    """Root for relative paths and `.env`: $SCOUT_HOME, else the current directory."""
+    return Path(os.environ.get("SCOUT_HOME") or ".").resolve()
+
+
 def load_settings(
     config_path: Path | str | None = None, secrets: Secrets | None = None
 ) -> Settings:
+    home = project_home()
     path = Path(config_path or os.environ.get("SCOUT_CONFIG") or DEFAULT_CONFIG_PATH)
+    if not path.is_absolute():
+        path = home / path
     app = AppConfig.model_validate(_read_yaml(path))
-    secrets = secrets if secrets is not None else Secrets()
+    for attr in ("audiences_dir", "db_path", "exports_dir"):
+        value: Path = getattr(app, attr)
+        if not value.is_absolute():
+            setattr(app, attr, home / value)
+    secrets = secrets if secrets is not None else Secrets(_env_file=home / ".env")
 
     if secrets.scout_provider:
         app.provider = secrets.scout_provider

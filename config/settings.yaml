@@ -46,7 +46,8 @@ http:
   max_retries: 3
 
 # Unit prices in USD, used only for estimates. Update them when providers change prices.
-# `low` is the advertised best price and `high` the conservative free/entry tier price.
+# `low` is the best paid price and `high` the conservative entry/free-plan price. Free
+# allowances are reported separately and are not subtracted from the estimates.
 pricing:
   apify:
     unit: group
@@ -55,7 +56,7 @@ pricing:
     free_monthly_usd: 5.00
   serpapi:
     unit: search
-    per_request: { low: 0.0, high: 0.015 }
+    per_request: { low: 0.010, high: 0.025 }   # Production plan .. Starter plan
     free_monthly_requests: 250
     results_per_request: 10
   brave:

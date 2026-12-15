@@ -34,6 +34,7 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "SCOUT_ENRICHER",
         "SCOUT_MAX_SPEND_USD",
         "SCOUT_CONFIG",
+        "SCOUT_HOME",
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("SCOUT_DB_PATH", str(tmp_path / "scout.db"))

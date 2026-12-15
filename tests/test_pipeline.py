@@ -7,12 +7,14 @@ from typing import Any
 
 import pytest
 
+from community_scout.config import load_settings
 from community_scout.cost import BudgetExceededError, project_cost
 from community_scout.models import Community
 from community_scout.pipeline import dedupe, merge_communities
 from community_scout.providers import fake
 from community_scout.providers.base import SearchResult
 from community_scout.service import ScoutService, SearchRequest
+from community_scout.storage.sqlite import SqliteStore
 from tests.conftest import make_settings
 
 
@@ -113,7 +115,20 @@ def test_cost_projection_matches_formula() -> None:
     discovery, enrichment = serp.lines
     assert discovery.requests == 61
     assert enrichment.requests == 304
-    assert serp.usd_low == pytest.approx(304 * 0.00099, rel=1e-3)
+    assert serp.usd_low == pytest.approx(61 * 0.01 + 304 * 0.00099, rel=1e-3)
+
+
+def test_scout_home_resolves_paths_from_any_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = Path.cwd()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("SCOUT_DB_PATH")
+    monkeypatch.setenv("SCOUT_HOME", str(repo))
+    settings = load_settings()
+    assert settings.app.audiences_dir == repo / "config/audiences"
+    assert settings.app.db_path == repo / "data/scout.db"
+    assert ScoutService(settings, store=SqliteStore(":memory:")).audiences()
 
 
 def test_report_serializes_to_json(service: ScoutService) -> None:
