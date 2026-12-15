@@ -1,0 +1,72 @@
+# Non-secret configuration. Secrets live in `.env` (see `.env.example`).
+# Environment variables SCOUT_PROVIDER, SCOUT_ENRICHER and SCOUT_MAX_SPEND_USD override the
+# matching values below.
+
+provider: fake          # apify | serpapi | brave | fake
+enricher: none          # scrapecreators | none
+default_audience: us_men_35_plus
+audiences_dir: config/audiences
+db_path: data/scout.db
+exports_dir: exports
+
+budget:
+  max_spend_usd: 5.00   # a run whose high estimate exceeds this is refused unless forced
+
+pipeline:
+  max_items: 300                # candidate groups to request from the discovery provider
+  enrich_top_n: 50              # best candidates sent to the enricher (when one is set)
+  min_members: 1000             # drop groups with a known member count below this
+  min_score: 35                 # drop groups scoring below this (0-100)
+  drop_foreign: true            # drop groups with clear non-US signals
+  max_results: 200              # cap on ranked results kept per run
+
+providers:
+  apify:
+    actor_id: topapi~facebook-groups-search-scraper
+    include_details: true       # exact members + activity; billed as "group-details"
+    privacy: any                # any | public | private
+    max_groups_per_query: 25
+    poll_interval_seconds: 10
+    run_timeout_seconds: 1800
+  serpapi:
+    engine: google
+    pages_per_query: 1          # ~10 results per page
+    country: us
+    language: en
+  brave:
+    results_per_page: 20        # max 20
+    pages_per_query: 1
+    country: US
+    language: en
+  scrapecreators:
+    concurrency: 4
+
+http:
+  timeout_seconds: 60
+  max_retries: 3
+
+# Unit prices in USD, used only for estimates. Update them when providers change prices.
+# `low` is the advertised best price and `high` the conservative free/entry tier price.
+pricing:
+  apify:
+    unit: group
+    search_row: { low: 0.0008, high: 0.0016 }
+    details_row: { low: 0.0026, high: 0.0050 }
+    free_monthly_usd: 5.00
+  serpapi:
+    unit: search
+    per_request: { low: 0.0, high: 0.015 }
+    free_monthly_requests: 250
+    results_per_request: 10
+  brave:
+    unit: search
+    per_request: { low: 0.005, high: 0.005 }
+    free_monthly_usd: 5.00
+    results_per_request: 20
+  scrapecreators:
+    unit: group
+    per_request: { low: 0.00099, high: 0.00188 }
+    free_one_time_requests: 100
+  fake:
+    unit: group
+    per_request: { low: 0.0, high: 0.0 }
