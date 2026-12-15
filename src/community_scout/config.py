@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_CONFIG_PATH = Path("config/settings.yaml")
+BUNDLED_CONFIG_ROOT = Path(__file__).resolve().parent / "bundled_config"
 
 
 class PriceRange(BaseModel):
@@ -94,18 +95,47 @@ def project_home() -> Path:
     return Path(os.environ.get("SCOUT_HOME") or ".").resolve()
 
 
+def _resolve_settings_file(home: Path, config_path: Path | str | None) -> Path:
+    if config_path is not None:
+        path = Path(config_path)
+        return path if path.is_absolute() else home / path
+    env_path = os.environ.get("SCOUT_CONFIG")
+    if env_path:
+        path = Path(env_path)
+        return path if path.is_absolute() else home / path
+    local = home / DEFAULT_CONFIG_PATH
+    if local.exists():
+        return local
+    bundled = BUNDLED_CONFIG_ROOT / "settings.yaml"
+    if bundled.exists():
+        return bundled
+    return local
+
+
+def _resolve_path(home: Path, value: Path, *, bundled_relative: str | None = None) -> Path:
+    path = value if value.is_absolute() else home / value
+    if path.exists():
+        return path
+    if bundled_relative and BUNDLED_CONFIG_ROOT.exists():
+        bundled = BUNDLED_CONFIG_ROOT / bundled_relative
+        if bundled.exists():
+            return bundled
+    return path
+
+
 def load_settings(
     config_path: Path | str | None = None, secrets: Secrets | None = None
 ) -> Settings:
     home = project_home()
-    path = Path(config_path or os.environ.get("SCOUT_CONFIG") or DEFAULT_CONFIG_PATH)
-    if not path.is_absolute():
-        path = home / path
+    path = _resolve_settings_file(home, config_path)
     app = AppConfig.model_validate(_read_yaml(path))
-    for attr in ("audiences_dir", "db_path", "exports_dir"):
-        value: Path = getattr(app, attr)
-        if not value.is_absolute():
-            setattr(app, attr, home / value)
+    app.audiences_dir = _resolve_path(home, app.audiences_dir, bundled_relative="audiences")
+    app.db_path = _resolve_path(home, app.db_path)
+    app.exports_dir = _resolve_path(home, app.exports_dir)
+    if os.environ.get("VERCEL"):
+        if str(app.db_path).startswith(str(home)):
+            app.db_path = Path(os.environ.get("SCOUT_DB_PATH", "/tmp/scout.db"))
+        app.exports_dir = Path("/tmp/scout-exports")
     env_file = home / ".env"
     if secrets is None:
         secrets = Secrets(_env_file=env_file if env_file.exists() else None)

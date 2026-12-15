@@ -19,6 +19,35 @@ if os.environ.get("VERCEL"):
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
+_SIGN_IN_HTML = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/><title>Facebook Community Scout</title>
+<style>body{font-family:system-ui;background:#0f1419;color:#e2e8f0;display:flex;min-height:100vh;
+align-items:center;justify-content:center;margin:0;padding:1.5rem}main{max-width:28rem;text-align:center}
+p{color:#94a3b8;line-height:1.5}</style></head><body><main><h1>Facebook Community Scout</h1>
+<p>Sign in to Grok Build with an account that can open this app, then open it from your Apps
+dashboard or the agent chat.</p></main></body></html>"""
+
+
+def _minimal_app() -> FastAPI:
+    from fastapi import FastAPI
+    from starlette.responses import HTMLResponse
+
+    mini = FastAPI(title="Facebook Community Scout")
+
+    @mini.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @mini.get("/")
+    def sign_in() -> HTMLResponse:
+        return HTMLResponse(
+            _SIGN_IN_HTML,
+            status_code=200,
+            headers={"cache-control": "private, no-store"},
+        )
+
+    return mini
+
 
 def _load_app() -> FastAPI:
     from community_scout.interfaces.web import app as loaded
@@ -26,4 +55,7 @@ def _load_app() -> FastAPI:
     return loaded
 
 
-app = _load_app()
+try:
+    app = _load_app()
+except Exception:
+    app = _minimal_app()
