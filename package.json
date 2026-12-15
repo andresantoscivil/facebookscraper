@@ -2,6 +2,6 @@
   "name": "fb-community-scout",
   "private": true,
   "scripts": {
-    "build": "python3 -m pip install --upgrade pip && python3 -m pip install '.[gui]'"
+    "build": "python3 -m pip install --upgrade pip && python3 -m pip install ."
   }
 }

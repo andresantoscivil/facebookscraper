@@ -14,7 +14,6 @@ dependencies = [
     "fastapi>=0.111",
     "uvicorn>=0.30",
     "mcp>=2.3,<3",
-    "nicegui>=2.5",
     "pyjwt[crypto]>=2.8",
 ]
 

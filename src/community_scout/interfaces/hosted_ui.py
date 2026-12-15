@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
+import logging
 from functools import lru_cache
 
 from fastapi import FastAPI, Form
 from fastapi.responses import HTMLResponse
 
-from community_scout.cost import BudgetExceededError
+from community_scout.cost import (
+    BudgetExceededError,
+    DailyRunLimitExceededError,
+)
 from community_scout.providers.base import ProviderError
 from community_scout.service import ScoutService, SearchRequest
+
+logger = logging.getLogger(__name__)
 
 _STYLE = """
 body{font-family:system-ui;background:#0f1419;color:#e2e8f0;margin:0;padding:1rem}
@@ -67,20 +74,20 @@ def mount_hosted_ui(app: FastAPI) -> None:
             f"{' selected' if a == default_audience else ''}>{html.escape(a)}</option>"
             for a in audiences
         )
-        provider = svc.settings.app.provider
+        configured = svc.settings.app.provider
         body = f"""
 <div class="card">
-<p class="ok">Signed in via Grok Build. Sample data uses the <b>fake</b> provider until
-<b>SCOUT_PROVIDER</b> and API keys are set in Apps → App Secrets.</p>
+<p class="ok">Signed in via Grok Build. Start with <b>fake</b> (sample data, fast).
+Your App Secret default provider is <b>{html.escape(configured)}</b> when you select it below.</p>
 <form method="post" action="/run-search">
 <div class="row">
 <div><label>Audience</label><select name="audience">{aud_opts}</select></div>
 <div><label>Provider</label>
 <select name="provider">
-<option value="fake"{" selected" if provider == "fake" else ""}>fake</option>
-<option value="apify"{" selected" if provider == "apify" else ""}>apify</option>
-<option value="serpapi"{" selected" if provider == "serpapi" else ""}>serpapi</option>
-<option value="brave"{" selected" if provider == "brave" else ""}>brave</option>
+<option value="fake" selected>fake (sample)</option>
+<option value="apify">apify</option>
+<option value="serpapi">serpapi</option>
+<option value="brave">brave</option>
 </select></div>
 </div>
 <label>Niche (optional)</label>
@@ -111,11 +118,12 @@ def mount_hosted_ui(app: FastAPI) -> None:
             provider=provider,
             niches=[niche] if niche else None,
             max_spend_usd=max_spend,
+            max_items=150,
             dry_run=dry_run == "1",
         )
         try:
             if req.dry_run:
-                est = svc.estimate(req)
+                est = await asyncio.to_thread(svc.estimate, req)
                 est_html = (
                     "<ul>"
                     + "".join(
@@ -129,7 +137,11 @@ def mount_hosted_ui(app: FastAPI) -> None:
                 body += f"${est.usd_high:.2f} USD</p>{est_html}"
                 body += '<p><a href="/">← Back</a></p></div>'
                 return _page(body)
-            report = svc.search(req, enforce_daily_budget=True)
+            report = await asyncio.to_thread(
+                svc.search,
+                req,
+                enforce_daily_budget=True,
+            )
             rows = "".join(
                 f"<tr><td>{item.rank}</td><td>{item.score.total:.1f}</td>"
                 f"<td>{html.escape(item.community.name)}</td>"
@@ -144,8 +156,20 @@ def mount_hosted_ui(app: FastAPI) -> None:
 <tbody>{rows}</tbody></table>
 <p><a href="/">← New search</a></p></div>"""
             return _page(body)
-        except (BudgetExceededError, ProviderError, ValueError) as exc:
+        except (
+            BudgetExceededError,
+            DailyRunLimitExceededError,
+            ProviderError,
+            ValueError,
+        ) as exc:
             return _page(
                 f'<div class="card error"><p>{html.escape(str(exc))}</p>'
                 f'<p><a href="/">← Back</a></p></div>'
+            )
+        except Exception:
+            logger.exception("hosted run-search failed")
+            return _page(
+                '<div class="card error"><p>Search failed on the server. '
+                "Try <b>fake</b> provider first, or dry run.</p>"
+                '<p><a href="/">← Back</a></p></div>'
             )
