@@ -5,7 +5,8 @@ explainable score. The bundled audience profile targets **men in the United Stat
 
 - **Pluggable data providers**: Apify, SerpApi, Brave Search and ScrapeCreators. An offline
   `fake` provider makes everything work before you have any API key.
-- **Three interfaces over one service**: a CLI (`scout`), an HTTP API (FastAPI) and an MCP
+- **Desktop app**: native window UI via NiceGUI (`scout ui` / `scout-gui`).
+- **Four interfaces over one service**: CLI (`scout`), desktop UI, HTTP API (FastAPI) and MCP
   server for AI agents.
 - **Cost control**: every run is estimated first and refused above a budget cap.
 - **Config as data**: audiences, niches, weights and prices live in YAML, not code.
@@ -18,6 +19,8 @@ explainable score. The bundled audience profile targets **men in the United Stat
 
 ```bash
 make install                      # uv venv + editable install with dev tools
+uv pip install -e ".[gui]"        # desktop UI (optional)
+scout ui                          # open the desktop app (sample data / fake provider)
 .venv/bin/scout providers         # which providers exist and which have keys
 .venv/bin/scout queries --max-queries 10
 .venv/bin/scout search --yes --export exports/demo.csv   # runs on offline sample data
@@ -37,6 +40,7 @@ make install                      # uv venv + editable install with dev tools
 | `scout runs` / `scout show [RUN_ID]` | Lists runs / shows a run's ranked results |
 | `scout export out.csv --run RUN_ID` | Exports results to `.csv`, `.json` or `.jsonl` |
 | `scout top` | Best groups across all runs |
+| `scout ui` | Desktop app (native window; `--browser` for a browser tab) |
 | `scout api` | Serves the HTTP API (docs at `http://127.0.0.1:8000/docs`) |
 | `scout mcp` | Runs the MCP server over stdio |
 
@@ -99,11 +103,26 @@ tests/                  offline tests with recorded provider responses
 docs/                   architecture, providers, costs
 ```
 
+## Desktop executable
+
+```bash
+uv pip install -e ".[gui]"
+scout ui                 # native window (Linux, macOS, Windows)
+scout ui --browser       # same UI in your browser at http://127.0.0.1:8765
+
+# Single-file binary (includes config/; place .env next to the binary)
+make build-exe           # output: dist/scout-gui
+```
+
+The UI has tabs for **Search** (estimate, run, sortable grid, CSV export), **History** (reload past
+runs) and **Leaderboard** (best groups across runs).
+
 ## Development
 
 ```bash
 make check     # ruff lint + format check, mypy --strict, pytest
 make format
+make ui        # launch desktop during development
 docker build -t fb-community-scout . && docker run --env-file .env -p 8000:8000 fb-community-scout
 ```
 

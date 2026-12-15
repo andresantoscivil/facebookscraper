@@ -17,15 +17,21 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+gui = [
+    "nicegui>=2.5",
+    "pyinstaller>=6.10",
+]
 dev = [
     "pytest>=8.2",
     "ruff>=0.5",
     "mypy>=1.10",
     "types-PyYAML>=6.0",
+    "nicegui>=2.5",
 ]
 
 [project.scripts]
 scout = "community_scout.interfaces.cli:app"
+scout-gui = "community_scout.interfaces.gui:main"
 
 [build-system]
 requires = ["hatchling>=1.24"]
@@ -56,5 +62,5 @@ warn_unused_ignores = false
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["uvicorn.*"]
+module = ["uvicorn.*", "nicegui.*"]
 ignore_missing_imports = true

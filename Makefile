@@ -28,3 +28,11 @@ api:
 
 mcp:
 	.venv/bin/scout mcp
+
+ui:
+	.venv/bin/scout ui
+
+build-exe:
+	uv pip install -e ".[gui]"
+	.venv/bin/pyinstaller packaging/scout_gui.spec --noconfirm
+	@echo "Binary: dist/scout-gui"

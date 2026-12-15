@@ -354,6 +354,24 @@ def api(
 
 
 @app.command()
+def ui(
+    native: bool = typer.Option(True, "--native/--browser", help="Native window or browser tab"),
+    host: str = typer.Option("127.0.0.1", help="Bind host (browser mode)"),
+    port: int = typer.Option(8765, help="Port"),
+) -> None:
+    """Launch the desktop UI (requires the `gui` extra: pip install -e \".[gui]\")."""
+    try:
+        from community_scout.interfaces.gui import run_gui
+    except ImportError as exc:
+        console.print(
+            "[red]GUI dependencies missing.[/red] Install with: "
+            '[bold]pip install -e ".[gui]"[/bold]'
+        )
+        raise typer.Exit(code=1) from exc
+    run_gui(native=native, host=host, port=port)
+
+
+@app.command()
 def mcp() -> None:
     """Run the MCP server over stdio for AI agents."""
     from community_scout.interfaces.mcp_server import main as mcp_main

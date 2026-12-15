@@ -1,0 +1,373 @@
+"""Desktop UI for Facebook Community Scout (NiceGUI).
+
+Install the GUI extra: `pip install -e ".[gui]"`, then run `scout ui` or `scout-gui`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+from typing import Any
+
+from community_scout import __version__
+from community_scout.cost import BudgetExceededError
+from community_scout.models import CostEstimate, RunReport
+from community_scout.providers.base import ProviderError
+from community_scout.service import ScoutService, SearchRequest
+from community_scout.storage.exporters import export_results, flatten
+
+
+class GuiState:
+    def __init__(self) -> None:
+        self.service = ScoutService()
+        self.last_report: RunReport | None = None
+        self.last_estimate: CostEstimate | None = None
+
+
+STATE = GuiState()
+
+DISCOVERY = ["fake", "apify", "serpapi", "brave"]
+ENRICHERS = ["none", "scrapecreators", "fake"]
+
+COLUMN_DEFS = [
+    {"field": "rank", "headerName": "#", "width": 60, "pinned": "left"},
+    {"field": "score", "headerName": "Score", "width": 80},
+    {"field": "name", "headerName": "Group", "flex": 2, "minWidth": 180},
+    {
+        "field": "member_count",
+        "headerName": "Members",
+        "width": 110,
+        "valueFormatter": "params.value != null ? params.value.toLocaleString() : '?'",
+    },
+    {"field": "posts_per_day", "headerName": "Posts/day", "width": 100},
+    {"field": "privacy", "headerName": "Privacy", "width": 90},
+    {"field": "matched_niches", "headerName": "Niches", "flex": 1, "minWidth": 120},
+    {"field": "url", "headerName": "URL", "flex": 2, "minWidth": 200},
+]
+
+
+def _niche_options() -> list[str]:
+    return [n.name for n in STATE.service.audience().niches]
+
+
+def _build_request(
+    audience: str,
+    provider: str,
+    enricher: str,
+    max_items: int,
+    max_spend: float,
+    max_queries: int | None,
+    niches: list[str],
+    dry_run: bool,
+    force: bool,
+) -> SearchRequest:
+    enricher_val = None if enricher == "none" else enricher
+    return SearchRequest(
+        audience=audience or None,
+        provider=provider,
+        enricher=enricher_val,
+        max_items=max_items,
+        max_spend_usd=max_spend,
+        max_queries=max_queries or None,
+        niches=niches or None,
+        dry_run=dry_run,
+        force=force,
+    )
+
+
+def _estimate_html(est: CostEstimate) -> str:
+    lines = "".join(
+        f"<li><b>{line.provider}</b> ({line.role}): "
+        f"${line.usd_low:.2f} - ${line.usd_high:.2f} "
+        f"({line.requests} calls)</li>"
+        for line in est.lines
+    )
+    notes = "".join(f"<li class='text-gray-500'>{n}</li>" for n in est.notes)
+    return (
+        f"<p class='text-lg font-medium'>${est.usd_low:.2f} - ${est.usd_high:.2f} USD</p>"
+        f"<ul class='list-disc ml-4'>{lines}</ul>"
+        f"<ul class='list-disc ml-4 text-sm'>{notes}</ul>"
+    )
+
+
+def run_gui(*, native: bool = True, host: str = "127.0.0.1", port: int = 8765) -> None:
+    from nicegui import ui
+
+    ui.add_head_html(
+        """
+        <style>
+          body { background: #0f1419; }
+          .scout-card { background: #1a2332; border-radius: 12px; }
+          .provider-ok { color: #4ade80; }
+          .provider-miss { color: #f87171; }
+        </style>
+        """
+    )
+
+    @ui.refreshable
+    def provider_badges() -> None:
+        with ui.row().classes("w-full gap-2 flex-wrap"):
+            for row in STATE.service.providers():
+                if row["role"] != "discovery":
+                    continue
+                css = "provider-ok" if row["configured"] else "provider-miss"
+                active = " ring-2 ring-blue-400" if row["active"] else ""
+                icon = "✓" if row["configured"] else "○"
+                ui.badge(f"{icon} {row['name']}", color="dark").classes(css + active).tooltip(
+                    row["description"]
+                )
+
+    def refresh_grid(report: RunReport | None) -> None:
+        rows = [flatten(item) for item in (report.results if report else [])]
+        grid.options["rowData"] = rows
+        grid.update()
+
+    async def do_estimate() -> None:
+        estimate_card.clear()
+        try:
+            req = _build_request(
+                audience_select.value,
+                provider_select.value,
+                enricher_select.value,
+                int(max_items.value),
+                float(max_spend.value),
+                int(max_queries.value) if max_queries.value else None,
+                list(niche_select.value or []),
+                dry_run.value,
+                False,
+            )
+            est = await asyncio.to_thread(STATE.service.estimate, req)
+            STATE.last_estimate = est
+            with estimate_card:
+                ui.html(_estimate_html(est), sanitize=False)
+        except Exception as exc:
+            ui.notify(str(exc), type="negative")
+
+    async def do_search() -> None:
+        search_btn.disable()
+        try:
+            req = _build_request(
+                audience_select.value,
+                provider_select.value,
+                enricher_select.value,
+                int(max_items.value),
+                float(max_spend.value),
+                int(max_queries.value) if max_queries.value else None,
+                list(niche_select.value or []),
+                dry_run.value,
+                force_budget.value,
+            )
+            if req.dry_run:
+                est = await asyncio.to_thread(STATE.service.estimate, req)
+                STATE.last_estimate = est
+                estimate_card.clear()
+                with estimate_card:
+                    ui.label("Dry run — no API calls").classes("text-amber-400 font-medium")
+                    ui.html(_estimate_html(est), sanitize=False)
+                ui.notify(f"Planned {len(est.notes)} constraints; see estimate panel.", type="info")
+                return
+            report = await asyncio.to_thread(STATE.service.search, req)
+            STATE.last_report = report
+            refresh_grid(report)
+            status_line.set_text(
+                f"Run {report.run_id}: {report.kept} kept of {report.candidates} candidates "
+                f"({report.provider}{' + ' + report.enricher if report.enricher else ''})"
+            )
+            for warning in report.errors[:5]:
+                ui.notify(warning, type="warning", multi=True)
+            ui.notify(f"Found {report.kept} ranked groups", type="positive")
+            refresh_history()
+        except BudgetExceededError as exc:
+            ui.notify(str(exc), type="negative", close_button=True)
+        except ProviderError as exc:
+            ui.notify(str(exc), type="negative", close_button=True)
+        except Exception as exc:
+            ui.notify(str(exc), type="negative")
+        finally:
+            search_btn.enable()
+
+    def export_csv() -> None:
+        if not STATE.last_report or not STATE.last_report.results:
+            ui.notify("No results to export", type="warning")
+            return
+        exports = STATE.service.settings.app.exports_dir
+        exports.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        path = exports / f"scout-{STATE.last_report.run_id}-{stamp}.csv"
+        export_results(STATE.last_report.results, path)
+        ui.notify(f"Saved {path}", type="positive", close_button=True)
+
+    @ui.refreshable
+    def history_table() -> None:
+        runs = STATE.service.runs(15)
+        columns = [
+            {"name": "run_id", "label": "Run", "field": "run_id", "align": "left"},
+            {"name": "started_at", "label": "Started", "field": "started_at"},
+            {"name": "provider", "label": "Provider", "field": "provider"},
+            {"name": "kept", "label": "Kept", "field": "kept"},
+            {"name": "usd_high", "label": "Est. max $", "field": "usd_high"},
+        ]
+        rows = [{**r, "usd_high": f"{r['usd_high']:.2f}"} for r in runs]
+
+        async def load_run(run_id: str) -> None:
+            report = STATE.service.run(run_id)
+            if report:
+                STATE.last_report = report
+                refresh_grid(report)
+                status_line.set_text(f"Loaded run {run_id} ({report.kept} groups)")
+                ui.notify(f"Loaded run {run_id}", type="info")
+
+        table = ui.table(columns=columns, rows=rows, row_key="run_id").classes("w-full")
+
+        def on_history_click(e: Any) -> None:
+            row = e.args[1]
+            asyncio.create_task(load_run(str(row["run_id"])))  # noqa: RUF006
+
+        table.on("rowClick", on_history_click)
+
+    def refresh_history() -> None:
+        history_table.refresh()
+
+    # --- Layout ---
+    with ui.header().classes("bg-slate-900 text-white px-4 py-2 items-center"):
+        ui.label("Facebook Community Scout").classes("text-h6 font-bold")
+        ui.space()
+        ui.label(f"v{__version__}").classes("text-caption text-gray-400")
+
+    with ui.column().classes("w-full max-w-7xl mx-auto p-4 gap-4"):
+        provider_badges()
+
+        with ui.tabs().classes("w-full") as tabs:
+            search_tab = ui.tab("Search")
+            history_tab = ui.tab("History")
+            top_tab = ui.tab("Leaderboard")
+
+        with ui.tab_panels(tabs, value=search_tab).classes("w-full scout-card p-4"):
+            with ui.tab_panel(search_tab):
+                with ui.row().classes("w-full gap-4 flex-wrap"):
+                    with ui.column().classes("min-w-72 gap-2 flex-grow"):
+                        audience_select = ui.select(
+                            STATE.service.audiences(),
+                            value=STATE.service.settings.app.default_audience,
+                            label="Audience",
+                        ).classes("w-full")
+                        provider_select = ui.select(
+                            DISCOVERY,
+                            value=STATE.service.settings.app.provider,
+                            label="Discovery provider",
+                        ).classes("w-full")
+                        enricher_select = ui.select(
+                            ENRICHERS,
+                            value=STATE.service.settings.app.enricher or "none",
+                            label="Enricher",
+                        ).classes("w-full")
+                        niche_select = ui.select(
+                            _niche_options(),
+                            multiple=True,
+                            label="Niches (empty = all)",
+                        ).classes("w-full")
+                        max_items = ui.number(
+                            "Max candidate groups",
+                            value=STATE.service.settings.app.pipeline.max_items,
+                            min=10,
+                            max=10000,
+                            step=10,
+                        ).classes("w-full")
+                        max_queries = ui.number(
+                            "Max search queries (0 = all)",
+                            value=0,
+                            min=0,
+                            max=500,
+                            step=1,
+                        ).classes("w-full")
+                        max_spend = ui.number(
+                            "Budget cap (USD)",
+                            value=STATE.service.settings.app.budget.max_spend_usd,
+                            min=0,
+                            step=0.5,
+                        ).classes("w-full")
+                        dry_run = ui.checkbox("Dry run (estimate only, no API calls)")
+                        force_budget = ui.checkbox("Ignore budget cap")
+
+                    with ui.column().classes("min-w-64 gap-2"):
+                        ui.label("Cost estimate").classes("text-subtitle1")
+                        estimate_card = ui.column().classes("scout-card p-3 min-h-24")
+                        with ui.row().classes("gap-2"):
+                            ui.button("Estimate", on_click=do_estimate, icon="calculate")
+                            search_btn = ui.button(
+                                "Search",
+                                on_click=do_search,
+                                icon="search",
+                                color="primary",
+                            )
+                            ui.button("Export CSV", on_click=export_csv, icon="download")
+
+                status_line = ui.label("Run a search to see ranked groups.").classes(
+                    "text-caption text-gray-400 mt-2"
+                )
+                grid = ui.aggrid(
+                    {
+                        "columnDefs": COLUMN_DEFS,
+                        "rowData": [],
+                        "pagination": True,
+                        "paginationPageSize": 25,
+                        "domLayout": "autoHeight",
+                        "defaultColDef": {"sortable": True, "filter": True, "resizable": True},
+                    }
+                ).classes("w-full mt-4")
+
+            with ui.tab_panel(history_tab):
+                ui.label("Click a row to load results in the Search tab.").classes(
+                    "text-caption mb-2"
+                )
+                history_table()
+
+            with ui.tab_panel(top_tab):
+
+                @ui.refreshable
+                def top_table() -> None:
+                    rows = []
+                    for row in STATE.service.top_communities(50):
+                        c = row["community"]
+                        rows.append(
+                            {
+                                "score": f"{row['best_score']:.1f}",
+                                "name": c["name"],
+                                "members": c.get("member_count") or "?",
+                                "url": c["url"],
+                            }
+                        )
+                    ui.table(
+                        columns=[
+                            {"name": "score", "label": "Score", "field": "score"},
+                            {"name": "name", "label": "Group", "field": "name", "align": "left"},
+                            {"name": "members", "label": "Members", "field": "members"},
+                            {"name": "url", "label": "URL", "field": "url", "align": "left"},
+                        ],
+                        rows=rows,
+                        row_key="url",
+                    ).classes("w-full")
+
+                with ui.row().classes("w-full items-center"):
+                    ui.label("Best groups across all runs").classes("text-subtitle1")
+                    ui.button("Refresh", icon="refresh", on_click=top_table.refresh)
+                top_table()
+
+    ui.run(
+        title="Facebook Community Scout",
+        native=native,
+        host=host,
+        port=port,
+        reload=False,
+        show=not native,
+        favicon="🎣",
+        dark=True,
+    )
+
+
+def main() -> None:
+    run_gui(native=True)
+
+
+if __name__ == "__main__":
+    main()

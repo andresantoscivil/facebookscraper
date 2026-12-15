@@ -104,7 +104,9 @@ def load_settings(
         value: Path = getattr(app, attr)
         if not value.is_absolute():
             setattr(app, attr, home / value)
-    secrets = secrets if secrets is not None else Secrets(_env_file=home / ".env")
+    env_file = home / ".env"
+    if secrets is None:
+        secrets = Secrets(_env_file=env_file if env_file.exists() else None)
 
     if secrets.scout_provider:
         app.provider = secrets.scout_provider
