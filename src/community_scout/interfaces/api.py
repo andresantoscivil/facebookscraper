@@ -3,10 +3,12 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from community_scout import __version__
+from community_scout.auth.cursor_identity import IdentityError, require_identity
 from community_scout.cost import DEFAULT_KEEP_RATIO, BudgetExceededError
 from community_scout.providers.base import ProviderError
 from community_scout.service import ScoutService, SearchRequest
@@ -30,23 +32,36 @@ app = FastAPI(
     description="Discover and rank public Facebook groups for a target audience.",
 )
 
+api = APIRouter(dependencies=[Depends(require_identity)])
+
+
+async def _identity_http_exception_handler(_: Request, exc: IdentityError) -> JSONResponse:
+    return JSONResponse(
+        {"error": "unauthorized", "reason": exc.reason},
+        status_code=401,
+        headers={"cache-control": "private, no-store"},
+    )
+
+
+app.add_exception_handler(IdentityError, _identity_http_exception_handler)  # type: ignore[arg-type]
+
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "version": __version__}
 
 
-@app.get("/providers")
+@api.get("/providers")
 def providers(service: ScoutService = Depends(get_service)) -> list[dict[str, Any]]:
     return service.providers()
 
 
-@app.get("/audiences")
+@api.get("/audiences")
 def audiences(service: ScoutService = Depends(get_service)) -> list[str]:
     return service.audiences()
 
 
-@app.post("/estimate")
+@api.post("/estimate")
 def estimate(
     request: SearchRequest, service: ScoutService = Depends(get_service)
 ) -> dict[str, Any]:
@@ -56,7 +71,7 @@ def estimate(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/cost-projection")
+@api.post("/cost-projection")
 def cost_projection(
     request: ProjectionRequest, service: ScoutService = Depends(get_service)
 ) -> dict[str, Any]:
@@ -68,10 +83,10 @@ def cost_projection(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/search")
+@api.post("/search")
 def search(request: SearchRequest, service: ScoutService = Depends(get_service)) -> dict[str, Any]:
     try:
-        report = service.search(request)
+        report = service.search(request, allow_force=False)
     except BudgetExceededError as exc:
         raise HTTPException(
             status_code=402, detail={"error": str(exc), "estimate": exc.estimate.summary()}
@@ -83,14 +98,14 @@ def search(request: SearchRequest, service: ScoutService = Depends(get_service))
     return report.model_dump(mode="json")
 
 
-@app.get("/runs")
+@api.get("/runs")
 def runs(
     limit: int = Query(20, ge=1, le=500), service: ScoutService = Depends(get_service)
 ) -> list[dict[str, Any]]:
     return service.runs(limit)
 
 
-@app.get("/runs/{run_id}")
+@api.get("/runs/{run_id}")
 def run(run_id: str, service: ScoutService = Depends(get_service)) -> dict[str, Any]:
     report = service.run(run_id)
     if report is None:
@@ -98,10 +113,13 @@ def run(run_id: str, service: ScoutService = Depends(get_service)) -> dict[str, 
     return report.model_dump(mode="json")
 
 
-@app.get("/communities")
+@api.get("/communities")
 def communities(
     limit: int = Query(50, ge=1, le=1000),
     min_score: float = Query(0.0, ge=0, le=100),
     service: ScoutService = Depends(get_service),
 ) -> list[dict[str, Any]]:
     return service.top_communities(limit, min_score)
+
+
+app.include_router(api)

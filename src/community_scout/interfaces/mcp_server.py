@@ -131,7 +131,7 @@ def search_communities(
         dry_run=dry_run,
     )
     try:
-        report = _service().search(request)
+        report = _service().search(request, allow_force=False)
     except BudgetExceededError as exc:
         return {"error": str(exc), "estimate": exc.estimate.summary()}
     except ProviderError as exc:

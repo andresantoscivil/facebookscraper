@@ -244,7 +244,7 @@ def search(
         raise typer.Abort()
 
     try:
-        report = service.search(request)
+        report = service.search(request, allow_force=force)
     except (BudgetExceededError, ProviderError) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=2) from exc

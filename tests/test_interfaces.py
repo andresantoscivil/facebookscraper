@@ -4,6 +4,7 @@ import asyncio
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -53,6 +54,39 @@ def test_cli_missing_key_exit_code() -> None:
     result = runner.invoke(cli_app, ["search", "--yes", "-p", "brave", "--max-spend", "100"])
     assert result.exit_code == 2
     assert "BRAVE_SEARCH_API_KEY" in result.output
+
+
+def test_api_rejects_anonymous_when_deployed(
+    service: ScoutService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api_module.app.dependency_overrides[api_module.get_service] = lambda: service
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("CURSOR_APP_ID", "app_test")
+    try:
+        client = TestClient(api_module.app)
+        assert client.get("/audiences").status_code == 401
+    finally:
+        api_module.app.dependency_overrides.clear()
+
+
+def test_search_ignores_force_from_http(service: ScoutService) -> None:
+    service.settings.app.budget.max_spend_usd = 1.0
+    api_module.app.dependency_overrides[api_module.get_service] = lambda: service
+    try:
+        client = TestClient(api_module.app)
+        response = client.post(
+            "/search",
+            json={
+                "provider": "apify",
+                "max_items": 5000,
+                "max_spend_usd": 100,
+                "force": True,
+                "niches": ["fishing"],
+            },
+        )
+        assert response.status_code == 402
+    finally:
+        api_module.app.dependency_overrides.clear()
 
 
 def test_api_endpoints(service: ScoutService) -> None:

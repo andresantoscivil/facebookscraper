@@ -14,9 +14,11 @@ if TYPE_CHECKING:
 
 
 def _create_app() -> FastAPI:
+    from community_scout.auth.middleware import install_identity_middleware
     from community_scout.interfaces.api import app as api_app
     from community_scout.interfaces.gui import mount_dashboard_on
 
+    install_identity_middleware(api_app)
     mount_dashboard_on(api_app, hosted=True)
     return api_app
 

@@ -102,6 +102,7 @@ def _prepare_nicegui_argv() -> None:
 
 
 def _build_dashboard(*, hosted: bool) -> None:
+    budget_cap = STATE.service.settings.app.budget.max_spend_usd
     from nicegui import ui
 
     ui.add_head_html(
@@ -177,7 +178,10 @@ def _build_dashboard(*, hosted: bool) -> None:
                     ui.html(_estimate_html(est), sanitize=False)
                 ui.notify(f"Planned {len(est.notes)} constraints; see estimate panel.", type="info")
                 return
-            report = await asyncio.to_thread(STATE.service.search, req)
+            allow_force = (not hosted) and force_budget.value
+            report = await asyncio.to_thread(
+                STATE.service.search, req, allow_force=allow_force
+            )
             STATE.last_report = report
             refresh_grid(report)
             status_line.set_text(
@@ -301,12 +305,17 @@ def _build_dashboard(*, hosted: bool) -> None:
                         ).classes("w-full")
                         max_spend = ui.number(
                             "Budget cap (USD)",
-                            value=STATE.service.settings.app.budget.max_spend_usd,
+                            value=budget_cap,
                             min=0,
+                            max=budget_cap,
                             step=0.5,
                         ).classes("w-full")
                         dry_run = ui.checkbox("Dry run (estimate only, no API calls)")
-                        force_budget = ui.checkbox("Ignore budget cap")
+                        if hosted:
+                            force_budget = ui.checkbox("Ignore budget cap", value=False)
+                            force_budget.set_visibility(False)
+                        else:
+                            force_budget = ui.checkbox("Ignore budget cap")
 
                     with ui.column().classes("min-w-64 gap-2"):
                         ui.label("Cost estimate").classes("text-subtitle1")

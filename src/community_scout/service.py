@@ -78,19 +78,22 @@ class ScoutService:
         pipeline, queries, max_items = self._pipeline(request)
         return pipeline.estimate(queries, max_items)
 
-    def search(self, request: SearchRequest) -> RunReport:
+    def search(self, request: SearchRequest, *, allow_force: bool = False) -> RunReport:
         pipeline, queries, max_items = self._pipeline(request)
-        budget = (
+        configured_cap = self.settings.app.budget.max_spend_usd
+        requested = (
             request.max_spend_usd
             if request.max_spend_usd is not None
-            else self.settings.app.budget.max_spend_usd
+            else configured_cap
         )
+        budget = min(requested, configured_cap)
+        capped_items = min(max_items, self.settings.app.pipeline.max_items)
         report = pipeline.run(
             queries,
-            max_items=max_items,
+            max_items=capped_items,
             max_spend_usd=budget,
             dry_run=request.dry_run,
-            force=request.force,
+            force=request.force if allow_force else False,
         )
         if not report.dry_run:
             self.store.save_run(report)
