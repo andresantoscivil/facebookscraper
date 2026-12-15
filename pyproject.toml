@@ -43,7 +43,7 @@ build-backend = "hatchling.build"
 packages = ["src/community_scout"]
 
 [tool.vercel]
-entrypoint = "community_scout.interfaces.web:app"
+entrypoint = "asgi:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
