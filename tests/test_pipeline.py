@@ -11,10 +11,10 @@ from community_scout.config import load_settings
 from community_scout.cost import BudgetExceededError, project_cost
 from community_scout.models import Community
 from community_scout.pipeline import dedupe, merge_communities
-from community_scout.storage.exporters import export_results
 from community_scout.providers import fake
 from community_scout.providers.base import SearchResult
 from community_scout.service import ScoutService, SearchRequest
+from community_scout.storage.exporters import export_results
 from community_scout.storage.sqlite import SqliteStore
 from tests.conftest import make_settings
 

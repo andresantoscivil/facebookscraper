@@ -13,8 +13,8 @@ from community_scout.config import load_settings
 from community_scout.cost import DEFAULT_KEEP_RATIO, BudgetExceededError
 from community_scout.models import CostEstimate, RunReport
 from community_scout.providers.base import ProviderError
-from community_scout.storage.exporters import export_results
 from community_scout.service import ScoutService, SearchRequest
+from community_scout.storage.exporters import export_results
 
 app = typer.Typer(
     help="Discover and rank public Facebook groups for a target audience.",
