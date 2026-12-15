@@ -12,6 +12,8 @@ from community_scout.auth.sign_in_page import sign_in_html
 
 PUBLIC_PATHS = {"/health", "/ready"}
 
+_HOSTED_UI_PATHS = frozenset({"/", "/run-search"})
+
 # REST JSON routes (NiceGUI dashboard calls ScoutService in-process, not these paths).
 _API_PATHS = frozenset(
     {
@@ -29,6 +31,8 @@ _API_PATHS = frozenset(
 def _requires_identity(path: str) -> bool:
     if path in PUBLIC_PATHS:
         return False
+    if path in _HOSTED_UI_PATHS:
+        return True
     if path in _API_PATHS:
         return True
     return path.startswith("/runs/")

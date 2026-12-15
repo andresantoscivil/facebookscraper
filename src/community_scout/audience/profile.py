@@ -62,16 +62,33 @@ class AudienceProfile(BaseModel):
         return next((n for n in self.niches if n.name == name), None)
 
 
-def load_audience(
-    audience: str | Path, audiences_dir: Path | str = "config/audiences"
-) -> AudienceProfile:
-    """Load an audience by id (file name in `audiences_dir`) or by explicit path."""
-    path = Path(audience)
-    if not path.suffix:
-        path = Path(audiences_dir) / f"{audience}.yaml"
+def _audience_id(raw: str) -> str:
+    text = raw.strip()
+    if not text or "/" in text or "\\" in text or ".." in text:
+        msg = "Audience id must be a simple name such as us_men_35_plus"
+        raise ValueError(msg)
+    name = Path(text).name
+    if name.count(".") > 1:
+        msg = "Audience id must be a profile name, not a file path"
+        raise ValueError(msg)
+    suffix = Path(name).suffix.lower()
+    if suffix and suffix not in {".yaml", ".yml"}:
+        msg = "Audience id must be a profile name, not a file path"
+        raise ValueError(msg)
+    return Path(name).stem
+
+
+def load_audience(audience: str, audiences_dir: Path | str = "config/audiences") -> AudienceProfile:
+    """Load an audience profile by id from ``audiences_dir`` (never an arbitrary path)."""
+    audience_id = _audience_id(audience)
+    base = Path(audiences_dir).resolve()
+    path = (base / f"{audience_id}.yaml").resolve()
+    if not path.is_relative_to(base):
+        msg = "Audience id must stay under the audiences folder"
+        raise ValueError(msg)
     if not path.exists():
-        available = sorted(p.stem for p in Path(audiences_dir).glob("*.yaml"))
-        raise FileNotFoundError(f"Audience '{audience}' not found. Available: {available}")
+        available = sorted(p.stem for p in base.glob("*.yaml"))
+        raise FileNotFoundError(f"Audience '{audience_id}' not found. Available: {available}")
     with path.open(encoding="utf-8") as fh:
         return AudienceProfile.model_validate(yaml.safe_load(fh))
 

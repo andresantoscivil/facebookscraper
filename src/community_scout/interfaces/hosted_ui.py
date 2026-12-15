@@ -19,6 +19,8 @@ from community_scout.service import ScoutService, SearchRequest
 
 logger = logging.getLogger(__name__)
 
+_ALLOWED_PROVIDERS = frozenset({"fake", "apify", "serpapi", "brave"})
+
 _STYLE = """
 body{font-family:system-ui;background:#0f1419;color:#e2e8f0;margin:0;padding:1rem}
 main{max-width:56rem;margin:0 auto}
@@ -117,6 +119,16 @@ Your App Secret default provider is <b>{html.escape(configured)}</b> when you se
         max_spend: float = Form(5.0),
         dry_run: str | None = Form(None),
     ) -> HTMLResponse:
+        if audience and audience not in audiences:
+            return _page(
+                '<div class="card error"><p>Unknown audience.</p>'
+                '<p><a href="/">← Back</a></p></div>'
+            )
+        if provider not in _ALLOWED_PROVIDERS:
+            return _page(
+                '<div class="card error"><p>Unknown provider.</p>'
+                '<p><a href="/">← Back</a></p></div>'
+            )
         req = SearchRequest(
             audience=audience or None,
             provider=provider,
