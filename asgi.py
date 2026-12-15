@@ -44,9 +44,22 @@ def _minimal_app() -> FastAPI:
 
 
 def _load_app() -> FastAPI:
-    from community_scout.interfaces.web import app as loaded
+    try:
+        from community_scout.interfaces.web import app as loaded
 
-    return loaded
+        return loaded
+    except Exception:
+        import sys
+        import traceback
+
+        traceback.print_exc(file=sys.stderr)
+        from community_scout.auth.middleware import install_identity_middleware
+        from community_scout.interfaces.api import app as api_app
+        from community_scout.interfaces.hosted_ui import mount_hosted_ui
+
+        install_identity_middleware(api_app)
+        mount_hosted_ui(api_app)
+        return api_app
 
 
 try:

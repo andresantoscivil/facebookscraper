@@ -10,7 +10,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from community_scout.auth.cursor_identity import get_identity
 from community_scout.auth.sign_in_page import sign_in_html
 
-PUBLIC_PATHS = {"/health"}
+PUBLIC_PATHS = {"/health", "/ready"}
 
 # REST JSON routes (NiceGUI dashboard calls ScoutService in-process, not these paths).
 _API_PATHS = frozenset(

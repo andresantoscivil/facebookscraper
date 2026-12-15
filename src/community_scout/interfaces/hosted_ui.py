@@ -57,6 +57,10 @@ def _page(body: str, *, title: str = "Facebook Community Scout") -> HTMLResponse
 
 
 def mount_hosted_ui(app: FastAPI) -> None:
+    @app.get("/ready", include_in_schema=False)
+    def ready() -> dict[str, str]:
+        return {"status": "ready"}
+
     svc = _service()
     audiences = svc.audiences()
     default_audience = svc.settings.app.default_audience

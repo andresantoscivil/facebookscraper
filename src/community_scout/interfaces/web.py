@@ -21,10 +21,15 @@ def _create_app() -> FastAPI:
         from community_scout.interfaces.hosted_ui import mount_hosted_ui
 
         mount_hosted_ui(api_app)
-    else:
+        return api_app
+    try:
         from community_scout.interfaces.gui import mount_dashboard_on
 
         mount_dashboard_on(api_app, hosted=True)
+    except ImportError:
+        from community_scout.interfaces.hosted_ui import mount_hosted_ui
+
+        mount_hosted_ui(api_app)
     return api_app
 
 
