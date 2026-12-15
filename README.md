@@ -111,7 +111,10 @@ scout ui                 # native window (Linux, macOS, Windows)
 scout ui --browser       # same UI in your browser at http://127.0.0.1:8765
 
 # Single-file binary (includes config/; place .env next to the binary)
-make build-exe           # output: dist/scout-gui
+make build-exe           # output: dist/scout-gui (Linux)
+
+# Windows .exe: download from GitHub Actions → workflow "Build Windows executable"
+# → artifact `scout-gui-windows` (zip with scout-gui.exe + config/).
 ```
 
 The UI has tabs for **Search** (estimate, run, sortable grid, CSV export), **History** (reload past

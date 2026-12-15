@@ -1,0 +1,64 @@
+name: Build Windows executable
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "cursor/**"
+    paths:
+      - "src/**"
+      - "config/**"
+      - "packaging/**"
+      - "pyproject.toml"
+      - ".github/workflows/build-windows.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "config/**"
+      - "packaging/**"
+      - "pyproject.toml"
+      - ".github/workflows/build-windows.yml"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install and build
+        shell: pwsh
+        run: |
+          uv venv --python 3.12
+          uv pip install -e ".[gui]"
+          .\.venv\Scripts\pyinstaller packaging/scout_gui.spec --noconfirm
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item dist/scout-gui.exe release/
+          Copy-Item -Recurse config release/config
+          Copy-Item .env.example release/scout.env.example
+          @"
+          Facebook Community Scout (Windows)
+
+          1. Unzip this folder anywhere.
+          2. Copy scout.env.example to .env and add your API key when you have one.
+          3. Double-click scout-gui.exe (or run from terminal).
+
+          Without a .env file the app uses sample data (provider: fake).
+          "@ | Set-Content -Encoding utf8 release/LEIA-ME.txt
+          Compress-Archive -Path release/* -DestinationPath scout-gui-windows.zip -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: scout-gui-windows
+          path: |
+            dist/scout-gui.exe
+            scout-gui-windows.zip
+          if-no-files-found: error
+          retention-days: 30
