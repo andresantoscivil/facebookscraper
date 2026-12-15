@@ -91,6 +91,13 @@ def _estimate_html(est: CostEstimate) -> str:
 
 
 def run_gui(*, native: bool = True, host: str = "127.0.0.1", port: int = 8765) -> None:
+    import sys
+    from pathlib import Path
+
+    # NiceGUI re-executes sys.argv[0] on requests; must not point at the Typer `scout` entry.
+    script = str(Path(__file__).resolve())
+    sys.argv = [script]
+
     from nicegui import ui
 
     ui.add_head_html(
@@ -370,4 +377,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # NiceGUI may re-exec this file; keep the block free of CLI parsing.
+    run_gui(native=True)
