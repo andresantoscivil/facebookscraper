@@ -87,10 +87,9 @@ class Scorer:
         scoring = self.profile.scoring
         penalty_terms = [t for t in self.profile.penalty_terms if contains_term(text, t)]
         negative = [s for s in self.profile.audience_signals.negative if contains_term(text, s)]
-        penalty = (
-            scoring.penalty_per_term * len(penalty_terms)
-            + scoring.penalty_per_negative_signal * len(negative)
-        )
+        penalty = scoring.penalty_per_term * len(
+            penalty_terms
+        ) + scoring.penalty_per_negative_signal * len(negative)
         if penalty_terms:
             notes.append(f"penalized for: {', '.join(penalty_terms)}")
         if negative:

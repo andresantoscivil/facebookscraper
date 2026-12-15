@@ -1,0 +1,41 @@
+[
+  {
+    "groupId": "437863180271381",
+    "groupName": "Bass Anglers of Texas",
+    "groupUrl": "https://www.facebook.com/groups/BassAnglersTX/",
+    "vanity": "BassAnglersTX",
+    "privacy": "PUBLIC",
+    "privacyLabel": "Public",
+    "visibility": "Visible",
+    "memberCount": 79692,
+    "memberCountText": "79.7K",
+    "membersText": "79,692 total members",
+    "postsToday": 12,
+    "postsLastMonth": 450,
+    "postsPerDay": 15,
+    "postFrequencyText": "15 posts a day",
+    "description": "Bass fishing on Texas lakes. Reports, lures and tournament talk.",
+    "createdAt": "2015-03-02T10:00:00.000Z",
+    "groupLocations": [{"id": "108337852519784", "name": "Dallas, Texas"}],
+    "location": "Dallas, Texas",
+    "tags": ["Fishing", "Outdoors"],
+    "query": "bass fishing",
+    "searchLocation": "Texas",
+    "sourceTitle": "Bass Anglers of Texas | Facebook",
+    "detailsIncluded": true
+  },
+  {
+    "groupId": "556677889900",
+    "groupName": "Deer Camp",
+    "groupUrl": "https://www.facebook.com/groups/556677889900/",
+    "privacy": "PRIVATE",
+    "privacySource": "route",
+    "detailsIncluded": false,
+    "detailsError": "about data refused",
+    "query": "deer hunting"
+  },
+  {
+    "groupName": "Not a group",
+    "groupUrl": "https://www.facebook.com/somepage/"
+  }
+]
