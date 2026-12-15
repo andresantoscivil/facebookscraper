@@ -90,7 +90,13 @@ def _estimate_html(est: CostEstimate) -> str:
     )
 
 
-def run_gui(*, native: bool = True, host: str = "127.0.0.1", port: int = 8765) -> None:
+def run_gui(
+    *,
+    native: bool = True,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    hosted: bool = False,
+) -> None:
     import sys
     from pathlib import Path
 
@@ -243,6 +249,14 @@ def run_gui(*, native: bool = True, host: str = "127.0.0.1", port: int = 8765) -
 
     with ui.column().classes("w-full max-w-7xl mx-auto p-4 gap-4"):
         provider_badges()
+        if hosted:
+            with ui.card().classes("scout-card w-full p-3"):
+                ui.label("Cloud dashboard").classes("text-subtitle2 text-blue-300")
+                ui.markdown(
+                    "Sample data works with no setup. For live Facebook search, add API keys in "
+                    "**Apps → App Secrets** for this app (not a `.env` file). "
+                    "Set `SCOUT_PROVIDER` to `apify`, `serpapi`, or `brave`."
+                )
 
         with ui.tabs().classes("w-full") as tabs:
             search_tab = ui.tab("Search")
