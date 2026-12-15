@@ -85,12 +85,11 @@ def cost_projection(
 
 @api.post("/search")
 def search(request: SearchRequest, service: ScoutService = Depends(get_service)) -> dict[str, Any]:
-    sanitized = request.model_copy(update={"export_path": None, "force": False})
+    sanitized = request.model_copy(update={"force": False})
     try:
         report = service.search(
             sanitized,
             allow_force=False,
-            confine_exports=True,
             enforce_daily_budget=True,
         )
     except BudgetExceededError as exc:

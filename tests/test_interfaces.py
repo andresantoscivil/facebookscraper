@@ -80,7 +80,9 @@ def test_api_rejects_anonymous_when_deployed(
         api_module.app.dependency_overrides.clear()
 
 
-def test_api_search_ignores_export_path(service: ScoutService, tmp_path: Path) -> None:
+def test_api_search_rejects_arbitrary_file_write_via_body(
+    service: ScoutService, tmp_path: Path
+) -> None:
     target = tmp_path / "owned.csv"
     api_module.app.dependency_overrides[api_module.get_service] = lambda: service
     try:

@@ -11,6 +11,7 @@ from community_scout.config import load_settings
 from community_scout.cost import BudgetExceededError, project_cost
 from community_scout.models import Community
 from community_scout.pipeline import dedupe, merge_communities
+from community_scout.storage.exporters import export_results
 from community_scout.providers import fake
 from community_scout.providers.base import SearchResult
 from community_scout.service import ScoutService, SearchRequest
@@ -50,7 +51,8 @@ def test_merge_prefers_detailed_record() -> None:
 
 def test_fake_search_end_to_end(service: ScoutService, tmp_path: Path) -> None:
     out = tmp_path / "results.csv"
-    report = service.search(SearchRequest(export_path=str(out)), confine_exports=False)
+    report = service.search(SearchRequest())
+    export_results(report.results, out)
     assert report.candidates > 15
     assert 0 < report.kept <= report.candidates
     names = [r.community.name for r in report.results]

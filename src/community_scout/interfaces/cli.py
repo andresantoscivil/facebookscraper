@@ -13,6 +13,7 @@ from community_scout.config import load_settings
 from community_scout.cost import DEFAULT_KEEP_RATIO, BudgetExceededError
 from community_scout.models import CostEstimate, RunReport
 from community_scout.providers.base import ProviderError
+from community_scout.storage.exporters import export_results
 from community_scout.service import ScoutService, SearchRequest
 
 app = typer.Typer(
@@ -230,7 +231,6 @@ def search(
         max_spend_usd=max_spend,
         dry_run=dry_run,
         force=force,
-        export_path=str(export) if export else None,
     )
     planned = service.estimate(request)
     if not as_json:
@@ -244,7 +244,9 @@ def search(
         raise typer.Abort()
 
     try:
-        report = service.search(request, allow_force=force, confine_exports=False)
+        report = service.search(request, allow_force=force)
+        if export is not None:
+            export_results(report.results, export)
     except (BudgetExceededError, ProviderError) as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=2) from exc
@@ -316,7 +318,11 @@ def export(
     run_id: str = typer.Option("latest", "--run", help="Run id"),
 ) -> None:
     """Export a run's results to a file."""
-    written = _service(ctx).export_run(run_id, path, confine_exports=False)
+    report = _service(ctx).run(run_id)
+    if report is None:
+        console.print(f"[red]Run '{run_id}' not found[/red]")
+        raise typer.Exit(code=1)
+    written = export_results(report.results, path)
     typer.echo(f"Wrote {written}")
 
 

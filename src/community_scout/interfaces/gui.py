@@ -183,7 +183,6 @@ def _build_dashboard(*, hosted: bool) -> None:
                 STATE.service.search,
                 req,
                 allow_force=allow_force,
-                confine_exports=hosted,
                 enforce_daily_budget=hosted,
             )
             STATE.last_report = report

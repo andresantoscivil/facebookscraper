@@ -38,7 +38,6 @@ class SearchRequest(BaseModel):
     max_spend_usd: float | None = Field(None, ge=0, description="Budget override for this run")
     dry_run: bool = Field(False, description="Only plan and estimate; no paid calls")
     force: bool = Field(False, description="Run even if the estimate exceeds the budget")
-    export_path: str | None = Field(None, description="Write results to .csv/.json/.jsonl")
 
 
 class ScoutService:
@@ -90,7 +89,6 @@ class ScoutService:
         request: SearchRequest,
         *,
         allow_force: bool = False,
-        confine_exports: bool = True,
         enforce_daily_budget: bool = False,
     ) -> RunReport:
         pipeline, queries, max_items = self._pipeline(request)
@@ -116,13 +114,6 @@ class ScoutService:
         )
         if not report.dry_run:
             self.store.save_run(report)
-            if request.export_path:
-                export_target = (
-                    resolve_safe_export(self.settings.app.exports_dir, request.export_path)
-                    if confine_exports
-                    else Path(request.export_path)
-                )
-                export_results(report.results, export_target)
         return report
 
     def project(
@@ -150,13 +141,10 @@ class ScoutService:
     def top_communities(self, limit: int = 50, min_score: float = 0.0) -> list[dict[str, Any]]:
         return self.store.top_communities(limit, min_score)
 
-    def export_run(self, run_id: str, path: str | Path, *, confine_exports: bool = True) -> Path:
+    def export_run(self, run_id: str, filename: str) -> Path:
+        """Write a previous run under ``exports_dir`` using a safe file name only."""
         report = self.run(run_id)
         if report is None:
             raise LookupError(f"Run '{run_id}' not found")
-        target = (
-            resolve_safe_export(self.settings.app.exports_dir, str(path))
-            if confine_exports
-            else Path(path)
-        )
-        return export_results(report.results, target)
+        target = resolve_safe_export(self.settings.app.exports_dir, filename)
+        return export_results(report.results, target, under=self.settings.app.exports_dir)

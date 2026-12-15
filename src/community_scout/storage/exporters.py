@@ -53,9 +53,19 @@ def flatten(item: ScoredCommunity) -> dict[str, Any]:
     }
 
 
-def export_results(results: list[ScoredCommunity], path: Path | str) -> Path:
+def export_results(
+    results: list[ScoredCommunity],
+    path: Path | str,
+    *,
+    under: Path | None = None,
+) -> Path:
     """Write results as .csv, .json or .jsonl, chosen by the file extension."""
-    path = Path(path)
+    path = Path(path).resolve()
+    if under is not None:
+        base = under.resolve()
+        if not path.is_relative_to(base):
+            msg = "Export path must stay under the exports folder"
+            raise ValueError(msg)
     path.parent.mkdir(parents=True, exist_ok=True)
     suffix = path.suffix.lower()
     if suffix == ".csv":
