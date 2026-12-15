@@ -6,8 +6,13 @@ Install the GUI extra: `pip install -e ".[gui]"`, then run `scout ui` or `scout-
 from __future__ import annotations
 
 import asyncio
+import sys
 from datetime import UTC, datetime
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 from community_scout import __version__
 from community_scout.cost import BudgetExceededError
@@ -90,20 +95,13 @@ def _estimate_html(est: CostEstimate) -> str:
     )
 
 
-def run_gui(
-    *,
-    native: bool = True,
-    host: str = "127.0.0.1",
-    port: int = 8765,
-    hosted: bool = False,
-) -> None:
-    import sys
-    from pathlib import Path
-
+def _prepare_nicegui_argv() -> None:
     # NiceGUI re-executes sys.argv[0] on requests; must not point at the Typer `scout` entry.
     script = str(Path(__file__).resolve())
     sys.argv = [script]
 
+
+def _build_dashboard(*, hosted: bool) -> None:
     from nicegui import ui
 
     ui.add_head_html(
@@ -374,6 +372,36 @@ def run_gui(
                     ui.button("Refresh", icon="refresh", on_click=top_table.refresh)
                 top_table()
 
+
+def mount_dashboard_on(fastapi_app: FastAPI, *, hosted: bool = False) -> None:
+    """Attach the NiceGUI dashboard to an existing FastAPI app (hosted deploy)."""
+    _prepare_nicegui_argv()
+    from nicegui import ui
+
+    @ui.page("/")
+    def scout_dashboard() -> None:
+        _build_dashboard(hosted=hosted)
+
+    ui.run_with(
+        fastapi_app,
+        title="Facebook Community Scout",
+        favicon="🎣",
+        dark=True,
+        show_welcome_message=False,
+    )
+
+
+def run_gui(
+    *,
+    native: bool = True,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    hosted: bool = False,
+) -> None:
+    _prepare_nicegui_argv()
+    from nicegui import ui
+
+    _build_dashboard(hosted=hosted)
     ui.run(
         title="Facebook Community Scout",
         native=native,

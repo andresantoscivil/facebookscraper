@@ -1,20 +1,16 @@
-"""Hosted web entrypoint for the Community Scout dashboard (Grok Build / publish-app)."""
+"""Local hosted preview (same ASGI app as Vercel / publish-app)."""
 
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-os.environ.setdefault("SCOUT_HOME", str(ROOT))
-
-from community_scout.interfaces.gui import run_gui  # noqa: E402
+import uvicorn
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8080"))
-    run_gui(
-        native=False,
-        hosted=True,
+    uvicorn.run(
+        "community_scout.interfaces.web:app",
         host="0.0.0.0",
         port=port,
+        reload=False,
     )
