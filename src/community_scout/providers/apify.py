@@ -6,9 +6,11 @@ single run returns exact member counts and activity. Billing is per delivered gr
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote
 
 from community_scout.http import HttpError
 from community_scout.models import Community, CostLine, SearchQuery
@@ -24,6 +26,7 @@ from community_scout.providers.base import ProviderContext, ProviderError, Searc
 
 API_BASE = "https://api.apify.com/v2"
 TERMINAL = frozenset({"SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"})
+_RUN_ID = re.compile(r"^[A-Za-z0-9]{8,32}$")
 
 
 class ApifyProvider:
@@ -114,10 +117,12 @@ class ApifyProvider:
             raise ProviderError(f"Apify request failed: {exc}") from exc
 
     def get_run(self, run_id: str, *, wait_for_finish: int = 0) -> dict[str, Any]:
+        if not _RUN_ID.match(run_id):
+            raise ProviderError("Invalid Apify run id")
         headers = self._auth_headers()
         try:
             payload = self.ctx.http.get_json(
-                f"{API_BASE}/actor-runs/{run_id}",
+                f"{API_BASE}/actor-runs/{quote(run_id, safe='')}",
                 headers=headers,
                 params={"waitForFinish": wait_for_finish},
             )["data"]

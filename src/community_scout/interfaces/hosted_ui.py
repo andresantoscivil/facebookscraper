@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import re
 from functools import lru_cache
 from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, Form
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from community_scout.cost import (
     BudgetExceededError,
@@ -26,6 +27,8 @@ _ALLOWED_PROVIDERS = frozenset({"fake", "apify", "serpapi", "brave"})
 _HOSTED_APIFY_MAX_ITEMS = 40
 _HOSTED_APIFY_MAX_QUERIES = 10
 _APIFY_POLL_REFRESH_SECONDS = 3
+_SCOUT_RUN_ID = re.compile(r"^[a-f0-9]{12}$")
+_APIFY_RUN_ID = re.compile(r"^[A-Za-z0-9]{8,32}$")
 _PROVIDER_LABELS: tuple[tuple[str, str], ...] = (
     ("fake", "fake (sample, free)"),
     ("apify", "apify (live groups)"),
@@ -351,6 +354,25 @@ def mount_hosted_ui(app: FastAPI) -> None:
 </div>"""
         return _page(body, extra_script=_HOSTED_FORM_SCRIPT)
 
+    @app.get("/run-search", include_in_schema=False, response_model=None)
+    def run_search_get() -> RedirectResponse:
+        """POST-only form target; refresh/back must not return JSON 405."""
+        return RedirectResponse("/", status_code=303)
+
+    @app.get("/run-search/results", response_class=HTMLResponse, include_in_schema=False)
+    def run_search_results(run_id: str = "") -> HTMLResponse:
+        if not _SCOUT_RUN_ID.match(run_id):
+            return _page(
+                '<div class="card error"><p>Invalid run id.</p><p><a href="/">← Back</a></p></div>'
+            )
+        report = svc.run(run_id)
+        if report is None:
+            return _page(
+                '<div class="card error"><p>Run not found (it may have expired on this server).</p>'
+                '<p><a href="/">← Back</a></p></div>'
+            )
+        return _page(_render_results_body(report))
+
     @app.post("/run-search", include_in_schema=False, response_model=None)
     async def run_search(
         audience: str = Form(""),
@@ -358,7 +380,7 @@ def mount_hosted_ui(app: FastAPI) -> None:
         niche: str = Form(""),
         max_spend: float = Form(5.0),
         dry_run: str | None = Form(None),
-    ) -> HTMLResponse:
+    ) -> HTMLResponse | RedirectResponse:
         if audience and audience not in audiences:
             return _page(
                 '<div class="card error"><p>Unknown audience.</p>'
@@ -405,20 +427,16 @@ def mount_hosted_ui(app: FastAPI) -> None:
                     niche=niche,
                     max_spend=max_spend,
                 )
-                poll_path = f"/run-search/apify?{poll_q}"
-                body = _apify_waiting_html(
-                    status=started.apify_status,
-                    sid=started.scout_run_id,
-                    run=started.apify_run_id,
-                    poll_path=poll_path,
-                )
-                return _page(body, refresh_seconds=_APIFY_POLL_REFRESH_SECONDS)
+                return RedirectResponse(f"/run-search/apify?{poll_q}", status_code=303)
             report = await asyncio.to_thread(
                 svc.search,
                 req,
                 enforce_daily_budget=True,
             )
-            return _page(_render_results_body(report))
+            return RedirectResponse(
+                f"/run-search/results?run_id={quote(report.run_id)}",
+                status_code=303,
+            )
         except (
             BudgetExceededError,
             DailyRunLimitExceededError,
@@ -437,7 +455,7 @@ def mount_hosted_ui(app: FastAPI) -> None:
                 '<p><a href="/">← Back</a></p></div>'
             )
 
-    @app.get("/run-search/apify", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/run-search/apify", include_in_schema=False, response_model=None)
     async def apify_poll(
         run: str,
         sid: str,
@@ -445,7 +463,12 @@ def mount_hosted_ui(app: FastAPI) -> None:
         niche: str = "",
         max_spend: float = 5.0,
         provider: str = "apify",
-    ) -> HTMLResponse:
+    ) -> HTMLResponse | RedirectResponse:
+        if not _APIFY_RUN_ID.match(run) or not _SCOUT_RUN_ID.match(sid):
+            return _page(
+                '<div class="card error"><p>Invalid Apify poll link.</p>'
+                '<p><a href="/">← Back</a></p></div>'
+            )
         if audience and audience not in audiences:
             return _page(
                 '<div class="card error"><p>Unknown audience.</p>'
@@ -491,7 +514,10 @@ def mount_hosted_ui(app: FastAPI) -> None:
                     refresh_seconds=_APIFY_POLL_REFRESH_SECONDS,
                     title="Apify search",
                 )
-            return _page(_render_results_body(report))
+            return RedirectResponse(
+                f"/run-search/results?run_id={quote(report.run_id)}",
+                status_code=303,
+            )
         except (
             BudgetExceededError,
             DailyRunLimitExceededError,
