@@ -135,9 +135,10 @@ _HOSTED_FORM_SCRIPT = """
   const notice=document.getElementById("provider-notice");
   const overlay=document.getElementById("loading-overlay");
   const dry=document.getElementById("dry-run");
+  const niche=document.getElementById("niche-select");
   const msgs={
     fake:"Modo fake: dados de amostra, sem cobrança Apify.",
-    apify:"Modo Apify ativo: próxima busca usa grupos reais do Facebook (pode levar minutos).",
+    apify:"Modo Apify: escolha um nicho abaixo. Sem nicho = busca ampla em todos os tópicos (mais lenta).",
     serpapi:"Modo SerpApi: busca em grupos publicados no Facebook.",
     brave:"Modo Brave: busca em grupos publicados no Facebook."
   };
@@ -150,8 +151,16 @@ _HOSTED_FORM_SCRIPT = """
   }
   if(sel){sel.addEventListener("change",updateNotice);updateNotice();}
   if(form&&overlay){
-    form.addEventListener("submit",function(){
-      if(sel&&sel.value==="apify"&&dry&&!dry.checked){overlay.hidden=false;}
+    form.addEventListener("submit",function(ev){
+      if(sel&&sel.value==="apify"&&dry&&!dry.checked){
+        if(niche&&!niche.value){
+          ev.preventDefault();
+          alert("No Apify, escolha um nicho. Busca sem nicho varre todos os tópicos (geralzona).");
+          niche.focus();
+          return;
+        }
+        overlay.hidden=false;
+      }
     });
   }
 })();
@@ -186,6 +195,17 @@ def _niche_options_html(names: list[str], *, selected: str = "") -> str:
     for name in names:
         sel = " selected" if name == selected else ""
         opts += f'<option value="{html.escape(name)}"{sel}>{html.escape(name)}</option>'
+    return opts
+
+
+def _search_niche_options_html(names: list[str]) -> str:
+    """Search form: no pre-selected 'all niches' — Apify requires an explicit niche."""
+    opts = (
+        '<option value="" selected disabled>Escolha um nicho</option>'
+        '<option value="__all__">Todos os nichos (busca ampla)</option>'
+    )
+    for name in names:
+        opts += f'<option value="{html.escape(name)}">{html.escape(name)}</option>'
     return opts
 
 
@@ -298,6 +318,18 @@ def _render_results_body(report: RunReport, niche_names: list[str]) -> str:
 <tbody id="results-body">{rows}</tbody></table></div></div>"""
 
 
+def _niches_from_form(niche: str) -> list[str] | None:
+    if not niche or niche == "__all__":
+        return None
+    return [niche]
+
+
+def _niche_label_from_form(niche: str) -> str:
+    if niche == "__all__" or not niche:
+        return "Todos os nichos (busca ampla)"
+    return niche
+
+
 def _search_request_from_form(
     *,
     audience: str,
@@ -310,7 +342,7 @@ def _search_request_from_form(
     return SearchRequest(
         audience=audience or None,
         provider=provider,
-        niches=[niche] if niche else None,
+        niches=_niches_from_form(niche),
         max_spend_usd=max_spend,
         max_items=_HOSTED_APIFY_MAX_ITEMS if hosted_apify else 150,
         max_queries=_HOSTED_APIFY_MAX_QUERIES if hosted_apify else None,
@@ -345,9 +377,11 @@ def _apify_waiting_html(
     sid: str,
     run: str,
     poll_path: str,
+    niche_label: str,
 ) -> str:
     return f"""<div class="card progress-card" style="max-width:none;margin:1rem auto">
 {_SPINNER_BLOCK}
+<p class="muted">Nicho: <b>{html.escape(niche_label)}</b></p>
 <p class="muted">Apify status: <b>{html.escape(status)}</b></p>
 <p class="muted">Atualizando a cada {_APIFY_POLL_REFRESH_SECONDS}s. Buscas completas costumam
 levar 1-5 minutos.</p>
@@ -527,11 +561,12 @@ def mount_hosted_ui(app: FastAPI) -> None:
 <div id="provider-notice" class="provider-banner fake" hidden></div>
 </div>
 </div>
-<label>Niche (optional)</label>
-<select name="niche">
-<option value="">All niches</option>
-{"".join(f'<option value="{html.escape(n)}">{html.escape(n)}</option>' for n in niche_names)}
+<label>Nicho</label>
+<select name="niche" id="niche-select" required>
+{_search_niche_options_html(niche_names)}
 </select>
+<p class="muted">Apify usa só o nicho escolhido. &quot;Todos os nichos&quot; só se você
+quiser a busca ampla de propósito.</p>
 <label>Max spend (USD)</label>
 <input type="number" name="max_spend" step="0.5" min="0"
  value="{svc.settings.app.budget.max_spend_usd}"/>
@@ -607,6 +642,18 @@ def mount_hosted_ui(app: FastAPI) -> None:
             dry_run=dry_run == "1",
         )
         try:
+            if (
+                provider == "apify"
+                and is_grok_hosted()
+                and not req.dry_run
+                and not req.niches
+            ):
+                return _page(
+                    '<div class="card error"><p>No Apify hospedado, escolha um nicho '
+                    "específico. Sem isso a busca varre todos os tópicos "
+                    '(a "geralzona"), fica mais lenta e gasta mais.</p>'
+                    '<p><a href="/">← Voltar</a></p></div>'
+                )
             if req.dry_run:
                 est = await asyncio.to_thread(svc.estimate, req)
                 est_html = (
@@ -716,6 +763,7 @@ def mount_hosted_ui(app: FastAPI) -> None:
                     sid=sid,
                     run=run,
                     poll_path=poll_path,
+                    niche_label=_niche_label_from_form(niche),
                 )
                 return _page(
                     body,
