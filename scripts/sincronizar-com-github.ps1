@@ -41,6 +41,11 @@ if (-not (Test-Path (Join-Path $ProjectDir ".git"))) {
     git checkout -B main origin/main
 } else {
     Write-Host "Baixando ultima versao do main..."
+    $remotes = @(git remote)
+    if ($remotes -notcontains "origin") {
+        Write-Host "Configurando remote origin..."
+        git remote add origin https://github.com/andresantoscivil/facebookscraper.git
+    }
     git fetch origin main
     git checkout main 2>$null
     git reset --hard origin/main
