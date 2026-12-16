@@ -642,12 +642,7 @@ quiser a busca ampla de propósito.</p>
             dry_run=dry_run == "1",
         )
         try:
-            if (
-                provider == "apify"
-                and is_grok_hosted()
-                and not req.dry_run
-                and not req.niches
-            ):
+            if provider == "apify" and is_grok_hosted() and not req.dry_run and not req.niches:
                 return _page(
                     '<div class="card error"><p>No Apify hospedado, escolha um nicho '
                     "específico. Sem isso a busca varre todos os tópicos "
