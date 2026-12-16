@@ -54,6 +54,52 @@ a{color:#60a5fa}
 .row>*{flex:1;min-width:12rem}
 a.ext{word-break:break-all}
 .meta{font-size:.875rem;margin:.25rem 0}
+.provider-banner{padding:.75rem;border-radius:8px;margin-top:.75rem;font-size:.875rem}
+.provider-banner.fake{background:#1f2937;border:1px solid #4b5563;color:#e2e8f0}
+.provider-banner.apify{background:#172554;border:1px solid #3b82f6;color:#bfdbfe}
+.provider-banner.serpapi,.provider-banner.brave{
+background:#1e293b;border:1px solid #64748b;color:#e2e8f0}
+.loading-overlay{position:fixed;inset:0;background:rgba(15,20,25,.88);display:flex;
+align-items:center;justify-content:center;z-index:9999}
+.loading-overlay[hidden]{display:none!important}
+.progress-card{text-align:center;padding:2rem 2.5rem;background:#1a2332;border-radius:12px;
+border:1px solid #334155;max-width:22rem}
+.spinner{width:3rem;height:3rem;border:4px solid #334155;border-top-color:#60a5fa;
+border-radius:50%;animation:scout-spin .75s linear infinite;margin:0 auto 1rem}
+@keyframes scout-spin{to{transform:rotate(360deg)}}
+.progress-title{font-size:1.125rem;font-weight:600;margin:0 0 .5rem}
+"""
+
+_SPINNER_BLOCK = """<div class="spinner" role="status" aria-label="Loading"></div>
+<p class="progress-title">In progress</p>"""
+
+_HOSTED_FORM_SCRIPT = """
+(function(){
+  const form=document.getElementById("scout-form");
+  const sel=document.getElementById("provider-select");
+  const notice=document.getElementById("provider-notice");
+  const overlay=document.getElementById("loading-overlay");
+  const dry=document.getElementById("dry-run");
+  const msgs={
+    fake:"Modo fake: dados de amostra, sem cobrança Apify.",
+    apify:"Modo Apify ativo: próxima busca usa grupos reais do Facebook (pode levar minutos).",
+    serpapi:"Modo SerpApi: busca em grupos publicados no Facebook.",
+    brave:"Modo Brave: busca em grupos publicados no Facebook."
+  };
+  function updateNotice(){
+    if(!sel||!notice)return;
+    const v=sel.value;
+    notice.textContent=msgs[v]||"";
+    notice.className="provider-banner "+v;
+    notice.hidden=!msgs[v];
+  }
+  if(sel){sel.addEventListener("change",updateNotice);updateNotice();}
+  if(form&&overlay){
+    form.addEventListener("submit",function(){
+      if(sel&&sel.value==="apify"&&dry&&!dry.checked){overlay.hidden=false;}
+    });
+  }
+})();
 """
 
 
@@ -204,12 +250,13 @@ def _apify_waiting_html(
     run: str,
     poll_path: str,
 ) -> str:
-    return f"""<div class="card"><h2>Apify search in progress</h2>
-<p>Status: <b>{html.escape(status)}</b></p>
-<p class="muted">The hosted app checks Apify every {_APIFY_POLL_REFRESH_SECONDS}s (short requests
-so the page does not freeze). Full runs often take 1-5 minutes.</p>
-<p>Scout run <code>{html.escape(sid)}</code> · Apify run <code>{html.escape(run)}</code></p>
-<p><a href="{html.escape(poll_path)}">Refresh now</a> · <a href="/">Cancel</a></p></div>"""
+    return f"""<div class="card progress-card" style="max-width:none;margin:1rem auto">
+{_SPINNER_BLOCK}
+<p class="muted">Apify status: <b>{html.escape(status)}</b></p>
+<p class="muted">Atualizando a cada {_APIFY_POLL_REFRESH_SECONDS}s. Buscas completas costumam
+levar 1-5 minutos.</p>
+<p class="meta">Scout <code>{html.escape(sid)}</code> · Apify <code>{html.escape(run)}</code></p>
+<p><a href="{html.escape(poll_path)}">Atualizar agora</a> · <a href="/">Cancelar</a></p></div>"""
 
 
 def _page(
@@ -217,19 +264,21 @@ def _page(
     *,
     title: str = "Facebook Community Scout",
     refresh_seconds: int | None = None,
+    extra_script: str | None = None,
 ) -> HTMLResponse:
     refresh_meta = ""
     if refresh_seconds:
         refresh_meta = f'<meta http-equiv="refresh" content="{refresh_seconds}"/>'
+    script_block = f"<script>{extra_script}</script>" if extra_script else ""
     doc = f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"/>
+<html lang="pt-BR"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 {refresh_meta}
 <title>{html.escape(title)}</title>
 <style>{_STYLE}</style></head><body><main>
 <h1>Facebook Community Scout</h1>
 {body}
-</main></body></html>"""
+</main>{script_block}</body></html>"""
     return HTMLResponse(doc, headers={"cache-control": "private, no-store"})
 
 
@@ -271,13 +320,21 @@ def mount_hosted_ui(app: FastAPI) -> None:
 <p class="muted">The <b>Provider</b> dropdown is what runs each search. App Secret
 <code>SCOUT_PROVIDER</code> only pre-selects that dropdown (now:
 <b>{html.escape(form_provider)}</b>). {key_note}</p>
-<form method="post" action="/run-search">
+<div id="loading-overlay" class="loading-overlay" hidden>
+<div class="progress-card">
+{_SPINNER_BLOCK}
+<p class="muted">Iniciando busca Apify…</p>
+</div>
+</div>
+<form method="post" action="/run-search" id="scout-form">
 <div class="row">
 <div><label>Audience</label><select name="audience">{aud_opts}</select></div>
 <div><label>Provider</label>
-<select name="provider">
+<select name="provider" id="provider-select" aria-describedby="provider-notice">
 {_provider_select_options(form_provider)}
-</select></div>
+</select>
+<div id="provider-notice" class="provider-banner fake" hidden></div>
+</div>
 </div>
 <label>Niche (optional)</label>
 <select name="niche">
@@ -287,12 +344,12 @@ def mount_hosted_ui(app: FastAPI) -> None:
 <label>Max spend (USD)</label>
 <input type="number" name="max_spend" step="0.5" min="0"
  value="{svc.settings.app.budget.max_spend_usd}"/>
-<label><input type="checkbox" name="dry_run" value="1"/>
+<label><input type="checkbox" name="dry_run" value="1" id="dry-run"/>
  Dry run only (estimate, no API calls)</label>
-<button type="submit">Run search</button>
+<button type="submit" id="run-submit">Run search</button>
 </form>
 </div>"""
-        return _page(body)
+        return _page(body, extra_script=_HOSTED_FORM_SCRIPT)
 
     @app.post("/run-search", include_in_schema=False, response_model=None)
     async def run_search(

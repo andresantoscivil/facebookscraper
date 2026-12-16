@@ -157,6 +157,9 @@ def _build_dashboard(*, hosted: bool) -> None:
 
     async def do_search() -> None:
         search_btn.disable()
+        apify_run = provider_select.value == "apify" and not dry_run.value
+        if apify_run:
+            status_line.set_text("In progress — Apify search running…")
         try:
             req = _build_request(
                 audience_select.value,
@@ -286,6 +289,25 @@ def _build_dashboard(*, hosted: bool) -> None:
                             value=STATE.service.settings.app.provider,
                             label="Discovery provider",
                         ).classes("w-full")
+                        provider_mode = ui.label("").classes("w-full text-sm text-gray-400")
+
+                        def _sync_provider_mode() -> None:
+                            p = provider_select.value or "fake"
+                            messages = {
+                                "fake": "Sample mode: offline demo data.",
+                                "apify": "Apify mode: live Facebook groups (this run uses Apify).",
+                                "serpapi": "SerpApi mode: web search for Facebook groups.",
+                                "brave": "Brave mode: web search for Facebook groups.",
+                            }
+                            text = messages.get(p, "")
+                            provider_mode.set_text(text)
+                            provider_mode.classes(
+                                "text-blue-300" if p == "apify" else "text-gray-400",
+                                remove="text-blue-300 text-gray-400",
+                            )
+
+                        provider_select.on_value_change(lambda _e: _sync_provider_mode())
+                        _sync_provider_mode()
                         enricher_select = ui.select(
                             ENRICHERS,
                             value=STATE.service.settings.app.enricher or "none",
