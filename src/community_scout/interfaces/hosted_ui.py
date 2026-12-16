@@ -138,7 +138,7 @@ _HOSTED_FORM_SCRIPT = """
   const niche=document.getElementById("niche-select");
   const msgs={
     fake:"Modo fake: dados de amostra, sem cobrança Apify.",
-    apify:"Modo Apify: escolha um nicho abaixo. Sem nicho = busca ampla em todos os tópicos (mais lenta).",
+    apify:"Modo Apify: escolha um nicho. Sem nicho = busca ampla em todos os tópicos.",
     serpapi:"Modo SerpApi: busca em grupos publicados no Facebook.",
     brave:"Modo Brave: busca em grupos publicados no Facebook."
   };
