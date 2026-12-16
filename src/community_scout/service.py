@@ -227,6 +227,27 @@ class ScoutService:
     def top_communities(self, limit: int = 50, min_score: float = 0.0) -> list[dict[str, Any]]:
         return self.store.top_communities(limit, min_score)
 
+    def leaderboard(
+        self,
+        *,
+        niche: str | None = None,
+        min_score: float = 0.0,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        cap = min(max(limit, 1), 200)
+        fetch = min(cap * 8, 500) if niche else cap
+        rows = self.store.top_communities(fetch, min_score)
+        if niche:
+            want = niche.lower().strip()
+            rows = [
+                row
+                for row in rows
+                if any(
+                    n.lower() == want for n in (row.get("score") or {}).get("matched_niches", [])
+                )
+            ]
+        return rows[:cap]
+
     def export_run(self, run_id: str, filename: str) -> Path:
         """Write a previous run under ``exports_dir`` using a safe file name only."""
         report = self.run(run_id)

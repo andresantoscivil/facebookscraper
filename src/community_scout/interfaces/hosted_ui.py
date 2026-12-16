@@ -6,10 +6,13 @@ import asyncio
 import html
 import logging
 import re
+from datetime import datetime
 from functools import lru_cache
+from typing import Any
 from urllib.parse import quote, urlencode
+from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Form
+from fastapi import FastAPI, Form, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from community_scout.cost import (
@@ -71,6 +74,55 @@ border:1px solid #334155;max-width:22rem}
 border-radius:50%;animation:scout-spin .75s linear infinite;margin:0 auto 1rem}
 @keyframes scout-spin{to{transform:rotate(360deg)}}
 .progress-title{font-size:1.125rem;font-weight:600;margin:0 0 .5rem}
+.site-header{margin-bottom:1.25rem}
+.site-header h1{font-size:1.35rem;margin:0 0 .75rem;font-weight:700}
+.top-nav{display:flex;flex-wrap:wrap;gap:.5rem}
+.nav-link{padding:.4rem .9rem;border-radius:999px;text-decoration:none;font-size:.875rem;
+border:1px solid #334155;color:#94a3b8;background:#1a2332}
+.nav-link:hover{border-color:#60a5fa;color:#e2e8f0}
+.nav-link.active{background:#2563eb;border-color:#2563eb;color:#fff}
+.kpi-row{display:flex;flex-wrap:wrap;gap:.75rem;margin:.75rem 0}
+.kpi{background:#0f1419;border:1px solid #334155;border-radius:10px;padding:.5rem .85rem;
+font-size:.8rem;color:#94a3b8}
+.kpi b{color:#e2e8f0;font-size:1rem}
+.table-wrap{overflow-x:auto}
+table.data tbody tr:hover{background:rgba(96,165,250,.06)}
+table.data tbody tr.clickable{cursor:pointer}
+table.data.striped tbody tr:nth-child(even){background:rgba(15,20,25,.5)}
+.footer-note{font-size:.75rem;color:#64748b;margin:2rem 0 1rem;text-align:center}
+.filter-bar{display:flex;flex-wrap:wrap;gap:1rem;align-items:flex-end;margin-bottom:1rem}
+.filter-bar label{margin-top:0}
+.btn-secondary{background:#334155;border-color:#475569;margin-top:0}
+.count-pill{font-size:.8rem;color:#94a3b8;margin:.5rem 0}
+"""
+_NAV_TABS: tuple[tuple[str, str, str], ...] = (
+    ("search", "/", "Search"),
+    ("runs", "/dashboard/runs", "Runs"),
+    ("leaderboard", "/dashboard/leaderboard", "Leaderboard"),
+)
+_HOSTED_DB_NOTE = "Histórico desta sessão do servidor; pode sumir após cold start ou novo deploy."
+
+_RESULTS_FILTER_SCRIPT = """
+(function(){
+  const sel=document.getElementById("niche-filter");
+  const tbody=document.getElementById("results-body");
+  const count=document.getElementById("results-count");
+  if(!sel||!tbody)return;
+  function apply(){
+    const want=(sel.value||"").toLowerCase();
+    let shown=0;
+    const total=tbody.querySelectorAll("tr").length;
+    tbody.querySelectorAll("tr").forEach(function(tr){
+      const raw=tr.getAttribute("data-niches")||"";
+      const ok=!want||raw.toLowerCase().split("|").includes(want);
+      tr.hidden=!ok;
+      if(ok)shown+=1;
+    });
+    if(count)count.textContent="Mostrando "+shown+" de "+total+" grupos";
+  }
+  sel.addEventListener("change",apply);
+  apply();
+})();
 """
 
 _SPINNER_BLOCK = """<div class="spinner" role="status" aria-label="Loading"></div>
@@ -109,6 +161,32 @@ _HOSTED_FORM_SCRIPT = """
 @lru_cache(maxsize=1)
 def _service() -> ScoutService:
     return ScoutService()
+
+
+def _nav(active: str) -> str:
+    links = []
+    for key, href, label in _NAV_TABS:
+        css = "nav-link active" if key == active else "nav-link"
+        links.append(f'<a class="{css}" href="{href}">{html.escape(label)}</a>')
+    return f'<nav class="top-nav" aria-label="Dashboard">{"".join(links)}</nav>'
+
+
+def _format_run_time(iso: str) -> str:
+    try:
+        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+        return dt.astimezone(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M")
+    except (ValueError, TypeError):
+        return str(iso)
+
+
+def _niche_options_html(names: list[str], *, selected: str = "") -> str:
+    opts = '<option value="">Todos os nichos</option>'
+    for name in names:
+        sel = " selected" if name == selected else ""
+        opts += f'<option value="{html.escape(name)}"{sel}>{html.escape(name)}</option>'
+    return opts
 
 
 def _default_form_provider(app_provider: str) -> str:
@@ -179,30 +257,45 @@ def _run_meta(report: object) -> str:
     )
 
 
-def _render_results_body(report: RunReport) -> str:
+def _render_results_body(report: RunReport, niche_names: list[str]) -> str:
     row_parts: list[str] = []
-    for item in report.results[:50]:
+    all_niches: set[str] = set()
+    for item in report.results:
+        all_niches.update(item.score.matched_niches)
+    filter_niches = sorted(all_niches) or niche_names
+    for item in report.results:
         link = _group_link_html(
             item.community.url,
             name=item.community.name,
             group_key=item.community.key,
             provider=report.provider,
         )
+        niche_attr = "|".join(item.score.matched_niches)
+        niches_cell = html.escape(", ".join(item.score.matched_niches) or "—")
         row_parts.append(
-            f"<tr><td>{item.rank}</td><td>{item.score.total:.1f}</td>"
+            f'<tr data-niches="{html.escape(niche_attr)}">'
+            f"<td>{item.rank}</td><td>{item.score.total:.1f}</td>"
             f"<td>{html.escape(item.community.name)}</td>"
+            f"<td>{niches_cell}</td>"
             f"<td>{item.community.member_count or '?'}</td>"
             f"<td>{link}</td></tr>"
         )
     rows = "".join(row_parts)
     sample_names = any(item.community.key.startswith("sample-") for item in report.results[:5])
+    total = len(report.results)
     return f"""<div class="card"><h2>Results</h2>
 {_run_meta(report)}
 {_results_intro(report.provider, sample_names=sample_names)}
 <p>Run <code>{html.escape(report.run_id)}</code></p>
-<table><thead><tr><th>#</th><th>Score</th><th>Group</th><th>Members</th><th>Link</th></tr></thead>
-<tbody>{rows}</tbody></table>
-<p><a href="/">← New search</a></p></div>"""
+<div class="filter-bar">
+<label>Filtrar nicho
+<select id="niche-filter">{_niche_options_html(filter_niches)}</select></label>
+</div>
+<p id="results-count" class="count-pill">Mostrando {total} de {total} grupos</p>
+<div class="table-wrap"><table class="data striped"><thead><tr>
+<th>#</th><th>Score</th><th>Group</th><th>Nichos</th><th>Members</th><th>Link</th>
+</tr></thead>
+<tbody id="results-body">{rows}</tbody></table></div></div>"""
 
 
 def _search_request_from_form(
@@ -266,23 +359,110 @@ def _page(
     body: str,
     *,
     title: str = "Facebook Community Scout",
+    active_tab: str = "search",
     refresh_seconds: int | None = None,
     extra_script: str | None = None,
 ) -> HTMLResponse:
     refresh_meta = ""
     if refresh_seconds:
         refresh_meta = f'<meta http-equiv="refresh" content="{refresh_seconds}"/>'
-    script_block = f"<script>{extra_script}</script>" if extra_script else ""
+    scripts = []
+    if extra_script:
+        scripts.append(extra_script)
+    if 'id="niche-filter"' in body:
+        scripts.append(_RESULTS_FILTER_SCRIPT)
+    script_block = "".join(f"<script>{s}</script>" for s in scripts)
     doc = f"""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 {refresh_meta}
 <title>{html.escape(title)}</title>
 <style>{_STYLE}</style></head><body><main>
+<header class="site-header">
 <h1>Facebook Community Scout</h1>
+{_nav(active_tab)}
+</header>
 {body}
+<p class="footer-note">{html.escape(_HOSTED_DB_NOTE)}</p>
 </main>{script_block}</body></html>"""
     return HTMLResponse(doc, headers={"cache-control": "private, no-store"})
+
+
+def _render_runs_body(runs: list[dict[str, Any]]) -> str:
+    if not runs:
+        return """<div class="card"><h2>Runs</h2>
+<p class="muted">Nenhuma busca salva nesta instância ainda.</p>
+<p><a href="/">Fazer uma busca</a></p></div>"""
+    rows = []
+    for row in runs:
+        rid = html.escape(str(row["run_id"]))
+        url = f"/run-search/results?run_id={quote(str(row['run_id']))}"
+        rows.append(
+            "<tr>"
+            f"<td>{html.escape(_format_run_time(str(row['started_at'])))}</td>"
+            f'<td><a href="{html.escape(url)}"><code>{rid}</code></a></td>'
+            f"<td>{html.escape(str(row['audience']))}</td>"
+            f"<td>{html.escape(str(row['provider']))}</td>"
+            f"<td>{row['candidates']} → {row['kept']}</td>"
+            f"<td>${float(row['usd_high']):.2f}</td></tr>"
+        )
+    return f"""<div class="card"><h2>Runs</h2>
+<div class="kpi-row"><span class="kpi">Total <b>{len(runs)}</b></span></div>
+<div class="table-wrap"><table class="data striped"><thead><tr>
+<th>Quando</th><th>Run</th><th>Audience</th><th>Provider</th><th>Resultado</th><th>Custo est.</th>
+</tr></thead><tbody>{"".join(rows)}</tbody></table></div></div>"""
+
+
+def _render_leaderboard_body(
+    rows: list[dict[str, Any]],
+    *,
+    niche: str,
+    min_score: float,
+    niche_names: list[str],
+) -> str:
+    row_html: list[str] = []
+    for row in rows:
+        comm: dict[str, Any] = row["community"]
+        score: dict[str, Any] = row["score"]
+        best = float(row.get("best_score", score["total"]))
+        name = str(comm["name"])
+        prov = str(comm.get("source_provider") or "fake")
+        link = _group_link_html(
+            str(comm["url"]),
+            name=name,
+            group_key=str(comm["key"]),
+            provider=prov,
+        )
+        niches = html.escape(", ".join(score.get("matched_niches") or []) or "—")
+        row_html.append(
+            f"<tr><td>{best:.1f}</td>"
+            f"<td>{html.escape(name)}</td>"
+            f"<td>{comm.get('member_count') or '?'}</td>"
+            f"<td>{niches}</td>"
+            f"<td>{html.escape(str(comm.get('privacy', '?')))}</td>"
+            f"<td>{link}</td></tr>"
+        )
+    empty = (
+        '<p class="muted">Nenhum grupo com esses filtros. Rode uma busca na página Search.</p>'
+        if not row_html
+        else ""
+    )
+    table = ""
+    if row_html:
+        table = f"""<div class="table-wrap"><table class="data striped"><thead><tr>
+<th>Score</th><th>Group</th><th>Members</th><th>Nichos</th><th>Privacy</th><th>Link</th>
+</tr></thead><tbody>{"".join(row_html)}</tbody></table></div>"""
+    return f"""<div class="card"><h2>Leaderboard</h2>
+<form class="filter-bar" method="get" action="/dashboard/leaderboard">
+<label>Nicho <select name="niche" onchange="this.form.submit()">
+{_niche_options_html(niche_names, selected=niche)}</select></label>
+<label>Min score <input type="number" name="min_score" min="0" max="100" step="1"
+ value="{min_score:.0f}"/></label>
+<button type="submit" class="btn-secondary">Filtrar</button>
+</form>
+<div class="kpi-row"><span class="kpi">Grupos <b>{len(row_html)}</b></span>
+<span class="kpi">Min score <b>{min_score:.0f}</b></span></div>
+{empty}{table}</div>"""
 
 
 def mount_hosted_ui(app: FastAPI) -> None:
@@ -317,9 +497,17 @@ def mount_hosted_ui(app: FastAPI) -> None:
                 "it in App Secrets.</span>"
             )
         )
+        latest = svc.run("latest")
+        latest_link = ""
+        if latest:
+            latest_link = (
+                f'<p><a href="/run-search/results?run_id={quote(latest.run_id)}">'
+                "Ver última run</a></p>"
+            )
         body = f"""
 <div class="card">
 <p class="ok">Signed in via Grok Build.</p>
+{latest_link}
 <p class="muted">The <b>Provider</b> dropdown is what runs each search. App Secret
 <code>SCOUT_PROVIDER</code> only pre-selects that dropdown (now:
 <b>{html.escape(form_provider)}</b>). {key_note}</p>
@@ -352,7 +540,27 @@ def mount_hosted_ui(app: FastAPI) -> None:
 <button type="submit" id="run-submit">Run search</button>
 </form>
 </div>"""
-        return _page(body, extra_script=_HOSTED_FORM_SCRIPT)
+        return _page(body, extra_script=_HOSTED_FORM_SCRIPT, active_tab="search")
+
+    @app.get("/dashboard/runs", response_class=HTMLResponse, include_in_schema=False)
+    def dashboard_runs() -> HTMLResponse:
+        runs = svc.runs(50)
+        return _page(_render_runs_body(runs), active_tab="runs")
+
+    @app.get("/dashboard/leaderboard", response_class=HTMLResponse, include_in_schema=False)
+    def dashboard_leaderboard(
+        niche: str = "",
+        min_score: float = Query(35.0, ge=0, le=100),
+        limit: int = Query(100, ge=1, le=200),
+    ) -> HTMLResponse:
+        rows = svc.leaderboard(niche=niche or None, min_score=min_score, limit=limit)
+        body = _render_leaderboard_body(
+            rows,
+            niche=niche,
+            min_score=min_score,
+            niche_names=niche_names,
+        )
+        return _page(body, active_tab="leaderboard")
 
     @app.get("/run-search", include_in_schema=False, response_model=None)
     def run_search_get() -> RedirectResponse:
@@ -371,7 +579,7 @@ def mount_hosted_ui(app: FastAPI) -> None:
                 '<div class="card error"><p>Run not found (it may have expired on this server).</p>'
                 '<p><a href="/">← Back</a></p></div>'
             )
-        return _page(_render_results_body(report))
+        return _page(_render_results_body(report, niche_names), active_tab="search")
 
     @app.post("/run-search", include_in_schema=False, response_model=None)
     async def run_search(
@@ -513,6 +721,7 @@ def mount_hosted_ui(app: FastAPI) -> None:
                     body,
                     refresh_seconds=_APIFY_POLL_REFRESH_SECONDS,
                     title="Apify search",
+                    active_tab="search",
                 )
             return RedirectResponse(
                 f"/run-search/results?run_id={quote(report.run_id)}",

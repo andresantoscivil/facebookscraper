@@ -31,7 +31,7 @@ _API_PATHS = frozenset(
 def _requires_identity(path: str) -> bool:
     if path in PUBLIC_PATHS:
         return False
-    if path in _HOSTED_UI_PATHS or path.startswith("/run-search/"):
+    if path in _HOSTED_UI_PATHS or path.startswith(("/run-search/", "/dashboard")):
         return True
     if path in _API_PATHS:
         return True
