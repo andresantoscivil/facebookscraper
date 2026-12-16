@@ -73,4 +73,24 @@ def test_apify_hosted_rejects_all_niches_option(monkeypatch) -> None:
         },
     )
     assert response.status_code == 200
-    assert "nicho" in response.text.lower()
+    assert "ampla" in response.text.lower() or "nicho" in response.text.lower()
+
+
+def test_apify_hosted_accepts_custom_terms_only(monkeypatch) -> None:
+    monkeypatch.setattr(hosted_ui, "is_grok_hosted", lambda: True)
+    app = FastAPI()
+    mount_hosted_ui(app)
+    client = TestClient(app)
+
+    response = client.post(
+        "/run-search",
+        data={
+            "audience": "",
+            "provider": "apify",
+            "niche": "__none__",
+            "extra_terms": "pickleball miami\nrunning club",
+            "max_spend": "5",
+        },
+    )
+    assert response.status_code == 200
+    assert "escolha um nicho da lista" not in response.text.lower()

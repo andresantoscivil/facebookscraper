@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 _ALLOWED_PROVIDERS = frozenset({"fake", "apify", "serpapi", "brave"})
 _HOSTED_APIFY_MAX_ITEMS = 40
 _HOSTED_APIFY_MAX_QUERIES = 10
+_HOSTED_MAX_EXTRA_TERMS = 5
+_EXTRA_TERMS_SEP = "|"
 _APIFY_POLL_REFRESH_SECONDS = 3
 _SCOUT_RUN_ID = re.compile(r"^[a-f0-9]{12}$")
 _APIFY_RUN_ID = re.compile(r"^[A-Za-z0-9]{8,32}$")
@@ -152,10 +154,13 @@ _HOSTED_FORM_SCRIPT = """
   if(sel){sel.addEventListener("change",updateNotice);updateNotice();}
   if(form&&overlay){
     form.addEventListener("submit",function(ev){
+      const extra=document.getElementById("extra-terms");
       if(sel&&sel.value==="apify"&&dry&&!dry.checked){
-        if(niche&&!niche.value){
+        const hasNiche=niche&&niche.value&&niche.value!=="";
+        const hasExtra=extra&&extra.value.trim().length>0;
+        if(!hasNiche&&!hasExtra){
           ev.preventDefault();
-          alert("No Apify, escolha um nicho. Busca sem nicho varre todos os tópicos (geralzona).");
+          alert("No Apify: escolha um nicho da lista OU escreva termos em \"Seus termos\".");
           niche.focus();
           return;
         }
@@ -202,6 +207,7 @@ def _search_niche_options_html(names: list[str]) -> str:
     """Search form: no pre-selected 'all niches' — Apify requires an explicit niche."""
     opts = (
         '<option value="" selected disabled>Escolha um nicho</option>'
+        '<option value="__none__">Só meus termos (sem nicho pronto)</option>'
         '<option value="__all__">Todos os nichos (busca ampla)</option>'
     )
     for name in names:
@@ -319,14 +325,51 @@ def _render_results_body(report: RunReport, niche_names: list[str]) -> str:
 
 
 def _niches_from_form(niche: str) -> list[str] | None:
-    if not niche or niche == "__all__":
+    if not niche or niche in {"__all__", "__none__"}:
         return None
     return [niche]
 
 
-def _niche_label_from_form(niche: str) -> str:
-    if niche == "__all__" or not niche:
+def _parse_extra_terms(raw: str) -> list[str]:
+    if not raw.strip():
+        return []
+    parts = re.split(r"[\n,;]+", raw)
+    terms: list[str] = []
+    seen: set[str] = set()
+    for part in parts:
+        term = part.strip()
+        if not term:
+            continue
+        key = term.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        terms.append(term[:200])
+        if len(terms) >= _HOSTED_MAX_EXTRA_TERMS:
+            break
+    return terms
+
+
+def _extra_terms_query_value(terms: list[str]) -> str:
+    return _EXTRA_TERMS_SEP.join(terms)
+
+
+def _extra_terms_from_query(raw: str) -> list[str]:
+    if not raw.strip():
+        return []
+    return [t.strip() for t in raw.split(_EXTRA_TERMS_SEP) if t.strip()][:_HOSTED_MAX_EXTRA_TERMS]
+
+
+def _niche_label_from_form(niche: str, extra_terms: list[str]) -> str:
+    if niche == "__all__":
         return "Todos os nichos (busca ampla)"
+    if niche == "__none__" or (not niche and extra_terms):
+        preview = ", ".join(extra_terms[:3])
+        if len(extra_terms) > 3:
+            preview += "…"
+        return f"Termos customizados ({preview})"
+    if not niche:
+        return "—"
     return niche
 
 
@@ -335,6 +378,7 @@ def _search_request_from_form(
     audience: str,
     provider: str,
     niche: str,
+    extra_terms: list[str],
     max_spend: float,
     dry_run: bool,
 ) -> SearchRequest:
@@ -343,6 +387,7 @@ def _search_request_from_form(
         audience=audience or None,
         provider=provider,
         niches=_niches_from_form(niche),
+        extra_terms=extra_terms or None,
         max_spend_usd=max_spend,
         max_items=_HOSTED_APIFY_MAX_ITEMS if hosted_apify else 150,
         max_queries=_HOSTED_APIFY_MAX_QUERIES if hosted_apify else None,
@@ -357,18 +402,20 @@ def _apify_poll_query(
     sid: str,
     audience: str,
     niche: str,
+    extra_terms: list[str],
     max_spend: float,
 ) -> str:
-    return urlencode(
-        {
-            "run": run,
-            "sid": sid,
-            "audience": audience,
-            "niche": niche,
-            "max_spend": max_spend,
-            "provider": "apify",
-        }
-    )
+    params: dict[str, str | float] = {
+        "run": run,
+        "sid": sid,
+        "audience": audience,
+        "niche": niche,
+        "max_spend": max_spend,
+        "provider": "apify",
+    }
+    if extra_terms:
+        params["extra"] = _extra_terms_query_value(extra_terms)
+    return urlencode(params)
 
 
 def _apify_waiting_html(
@@ -561,12 +608,16 @@ def mount_hosted_ui(app: FastAPI) -> None:
 <div id="provider-notice" class="provider-banner fake" hidden></div>
 </div>
 </div>
-<label>Nicho</label>
-<select name="niche" id="niche-select" required>
+<label>Nicho (lista pronta)</label>
+<select name="niche" id="niche-select">
 {_search_niche_options_html(niche_names)}
 </select>
-<p class="muted">Apify usa só o nicho escolhido. &quot;Todos os nichos&quot; só se você
-quiser a busca ampla de propósito.</p>
+<label>Seus termos de busca</label>
+<textarea name="extra_terms" id="extra-terms" rows="3"
+ placeholder="Um termo por linha, ex.: pickleball miami&#10;grupos de corrida 40+"></textarea>
+<p class="muted">A Apify busca o que você digitar aqui — não é limitada aos nichos da lista.
+No hosted, até {_HOSTED_MAX_EXTRA_TERMS} termos; pode combinar nicho + termos extras.
+&quot;Só meus termos&quot; ou só este campo (sem nicho pronto).</p>
 <label>Max spend (USD)</label>
 <input type="number" name="max_spend" step="0.5" min="0"
  value="{svc.settings.app.budget.max_spend_usd}"/>
@@ -621,6 +672,7 @@ quiser a busca ampla de propósito.</p>
         audience: str = Form(""),
         provider: str = Form("fake"),
         niche: str = Form(""),
+        extra_terms: str = Form(""),
         max_spend: float = Form(5.0),
         dry_run: str | None = Form(None),
     ) -> HTMLResponse | RedirectResponse:
@@ -634,19 +686,34 @@ quiser a busca ampla de propósito.</p>
                 '<div class="card error"><p>Unknown provider.</p>'
                 '<p><a href="/">← Back</a></p></div>'
             )
+        parsed_extra = _parse_extra_terms(extra_terms)
         req = _search_request_from_form(
             audience=audience,
             provider=provider,
             niche=niche,
+            extra_terms=parsed_extra,
             max_spend=max_spend,
             dry_run=dry_run == "1",
         )
         try:
-            if provider == "apify" and is_grok_hosted() and not req.dry_run and not req.niches:
+            if (
+                provider == "apify"
+                and is_grok_hosted()
+                and not req.dry_run
+                and not req.niches
+                and not req.extra_terms
+            ):
                 return _page(
                     '<div class="card error"><p>No Apify hospedado, escolha um nicho '
-                    "específico. Sem isso a busca varre todos os tópicos "
-                    '(a "geralzona"), fica mais lenta e gasta mais.</p>'
+                    "da lista ou preencha <b>Seus termos de busca</b>. "
+                    "Só &quot;Todos os nichos&quot; sem termos extras é a busca ampla "
+                    "(mais lenta).</p>"
+                    '<p><a href="/">← Voltar</a></p></div>'
+                )
+            if provider == "apify" and is_grok_hosted() and not req.dry_run and niche == "__all__":
+                return _page(
+                    '<div class="card error"><p>Busca ampla (todos os nichos) desativada '
+                    "no Apify hospedado. Use um nicho ou seus termos.</p>"
                     '<p><a href="/">← Voltar</a></p></div>'
                 )
             if req.dry_run:
@@ -675,6 +742,7 @@ quiser a busca ampla de propósito.</p>
                     sid=started.scout_run_id,
                     audience=audience,
                     niche=niche,
+                    extra_terms=parsed_extra,
                     max_spend=max_spend,
                 )
                 return RedirectResponse(f"/run-search/apify?{poll_q}", status_code=303)
@@ -711,6 +779,7 @@ quiser a busca ampla de propósito.</p>
         sid: str,
         audience: str = "",
         niche: str = "",
+        extra: str = "",
         max_spend: float = 5.0,
         provider: str = "apify",
     ) -> HTMLResponse | RedirectResponse:
@@ -729,10 +798,12 @@ quiser a busca ampla de propósito.</p>
                 '<div class="card error"><p>Invalid Apify poll request.</p>'
                 '<p><a href="/">← Back</a></p></div>'
             )
+        poll_extra = _extra_terms_from_query(extra)
         req = _search_request_from_form(
             audience=audience,
             provider=provider,
             niche=niche,
+            extra_terms=poll_extra,
             max_spend=max_spend,
             dry_run=False,
         )
@@ -750,6 +821,7 @@ quiser a busca ampla de propósito.</p>
                     sid=sid,
                     audience=audience,
                     niche=niche,
+                    extra_terms=poll_extra,
                     max_spend=max_spend,
                 )
                 poll_path = f"/run-search/apify?{poll_q}"
@@ -758,7 +830,7 @@ quiser a busca ampla de propósito.</p>
                     sid=sid,
                     run=run,
                     poll_path=poll_path,
-                    niche_label=_niche_label_from_form(niche),
+                    niche_label=_niche_label_from_form(niche, poll_extra),
                 )
                 return _page(
                     body,
