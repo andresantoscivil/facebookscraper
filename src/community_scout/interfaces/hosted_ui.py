@@ -6,21 +6,25 @@ import asyncio
 import html
 import logging
 from functools import lru_cache
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, Form
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from community_scout.cost import (
     BudgetExceededError,
     DailyRunLimitExceededError,
 )
+from community_scout.hosting import is_grok_hosted
+from community_scout.models import RunReport
 from community_scout.providers.base import ProviderError
 from community_scout.service import ScoutService, SearchRequest
 
 logger = logging.getLogger(__name__)
 
 _ALLOWED_PROVIDERS = frozenset({"fake", "apify", "serpapi", "brave"})
+_HOSTED_APIFY_MAX_ITEMS = 60
+_APIFY_PAGE_WAIT_SECONDS = 25
 _PROVIDER_LABELS: tuple[tuple[str, str], ...] = (
     ("fake", "fake (sample, free)"),
     ("apify", "apify (live groups)"),
@@ -125,10 +129,64 @@ def _run_meta(report: object) -> str:
     )
 
 
-def _page(body: str, *, title: str = "Facebook Community Scout") -> HTMLResponse:
+def _render_results_body(report: RunReport) -> str:
+    row_parts: list[str] = []
+    for item in report.results[:50]:
+        link = _group_link_html(
+            item.community.url,
+            name=item.community.name,
+            group_key=item.community.key,
+            provider=report.provider,
+        )
+        row_parts.append(
+            f"<tr><td>{item.rank}</td><td>{item.score.total:.1f}</td>"
+            f"<td>{html.escape(item.community.name)}</td>"
+            f"<td>{item.community.member_count or '?'}</td>"
+            f"<td>{link}</td></tr>"
+        )
+    rows = "".join(row_parts)
+    sample_names = any(item.community.key.startswith("sample-") for item in report.results[:5])
+    return f"""<div class="card"><h2>Results</h2>
+{_run_meta(report)}
+{_results_intro(report.provider, sample_names=sample_names)}
+<p>Run <code>{html.escape(report.run_id)}</code></p>
+<table><thead><tr><th>#</th><th>Score</th><th>Group</th><th>Members</th><th>Link</th></tr></thead>
+<tbody>{rows}</tbody></table>
+<p><a href="/">← New search</a></p></div>"""
+
+
+def _search_request_from_form(
+    *,
+    audience: str,
+    provider: str,
+    niche: str,
+    max_spend: float,
+    dry_run: bool,
+) -> SearchRequest:
+    max_items = _HOSTED_APIFY_MAX_ITEMS if provider == "apify" and is_grok_hosted() else 150
+    return SearchRequest(
+        audience=audience or None,
+        provider=provider,
+        niches=[niche] if niche else None,
+        max_spend_usd=max_spend,
+        max_items=max_items,
+        dry_run=dry_run,
+    )
+
+
+def _page(
+    body: str,
+    *,
+    title: str = "Facebook Community Scout",
+    refresh_seconds: int | None = None,
+) -> HTMLResponse:
+    refresh_meta = ""
+    if refresh_seconds:
+        refresh_meta = f'<meta http-equiv="refresh" content="{refresh_seconds}"/>'
     doc = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+{refresh_meta}
 <title>{html.escape(title)}</title>
 <style>{_STYLE}</style></head><body><main>
 <h1>Facebook Community Scout</h1>
@@ -198,14 +256,14 @@ def mount_hosted_ui(app: FastAPI) -> None:
 </div>"""
         return _page(body)
 
-    @app.post("/run-search", response_class=HTMLResponse, include_in_schema=False)
+    @app.post("/run-search", include_in_schema=False, response_model=None)
     async def run_search(
         audience: str = Form(""),
         provider: str = Form("fake"),
         niche: str = Form(""),
         max_spend: float = Form(5.0),
         dry_run: str | None = Form(None),
-    ) -> HTMLResponse:
+    ) -> HTMLResponse | RedirectResponse:
         if audience and audience not in audiences:
             return _page(
                 '<div class="card error"><p>Unknown audience.</p>'
@@ -216,12 +274,11 @@ def mount_hosted_ui(app: FastAPI) -> None:
                 '<div class="card error"><p>Unknown provider.</p>'
                 '<p><a href="/">← Back</a></p></div>'
             )
-        req = SearchRequest(
-            audience=audience or None,
+        req = _search_request_from_form(
+            audience=audience,
             provider=provider,
-            niches=[niche] if niche else None,
-            max_spend_usd=max_spend,
-            max_items=150,
+            niche=niche,
+            max_spend=max_spend,
             dry_run=dry_run == "1",
         )
         try:
@@ -240,37 +297,29 @@ def mount_hosted_ui(app: FastAPI) -> None:
                 body += f"${est.usd_high:.2f} USD</p>{est_html}"
                 body += '<p><a href="/">← Back</a></p></div>'
                 return _page(body)
+            if provider == "apify" and is_grok_hosted():
+                started = await asyncio.to_thread(
+                    svc.start_apify_hosted_search,
+                    req,
+                    enforce_daily_budget=True,
+                )
+                query = urlencode(
+                    {
+                        "run": started.apify_run_id,
+                        "sid": started.scout_run_id,
+                        "audience": audience,
+                        "niche": niche,
+                        "max_spend": max_spend,
+                        "provider": provider,
+                    }
+                )
+                return RedirectResponse(f"/run-search/apify?{query}", status_code=303)
             report = await asyncio.to_thread(
                 svc.search,
                 req,
                 enforce_daily_budget=True,
             )
-            row_parts: list[str] = []
-            for item in report.results[:50]:
-                link = _group_link_html(
-                    item.community.url,
-                    name=item.community.name,
-                    group_key=item.community.key,
-                    provider=report.provider,
-                )
-                row_parts.append(
-                    f"<tr><td>{item.rank}</td><td>{item.score.total:.1f}</td>"
-                    f"<td>{html.escape(item.community.name)}</td>"
-                    f"<td>{item.community.member_count or '?'}</td>"
-                    f"<td>{link}</td></tr>"
-                )
-            rows = "".join(row_parts)
-            sample_names = any(
-                item.community.key.startswith("sample-") for item in report.results[:5]
-            )
-            body = f"""<div class="card"><h2>Results</h2>
-{_run_meta(report)}
-{_results_intro(report.provider, sample_names=sample_names)}
-<p>Run <code>{html.escape(report.run_id)}</code></p>
-<table><thead><tr><th>#</th><th>Score</th><th>Group</th><th>Members</th><th>Link</th></tr></thead>
-<tbody>{rows}</tbody></table>
-<p><a href="/">← New search</a></p></div>"""
-            return _page(body)
+            return _page(_render_results_body(report))
         except (
             BudgetExceededError,
             DailyRunLimitExceededError,
@@ -286,5 +335,66 @@ def mount_hosted_ui(app: FastAPI) -> None:
             return _page(
                 '<div class="card error"><p>Search failed on the server. '
                 "Try <b>fake</b> provider first, or dry run.</p>"
+                '<p><a href="/">← Back</a></p></div>'
+            )
+
+    @app.get("/run-search/apify", response_class=HTMLResponse, include_in_schema=False)
+    async def apify_poll(
+        run: str,
+        sid: str,
+        audience: str = "",
+        niche: str = "",
+        max_spend: float = 5.0,
+        provider: str = "apify",
+    ) -> HTMLResponse:
+        if audience and audience not in audiences:
+            return _page(
+                '<div class="card error"><p>Unknown audience.</p>'
+                '<p><a href="/">← Back</a></p></div>'
+            )
+        if provider != "apify":
+            return _page(
+                '<div class="card error"><p>Invalid Apify poll request.</p>'
+                '<p><a href="/">← Back</a></p></div>'
+            )
+        req = _search_request_from_form(
+            audience=audience,
+            provider=provider,
+            niche=niche,
+            max_spend=max_spend,
+            dry_run=False,
+        )
+        try:
+            status, report = await asyncio.to_thread(
+                svc.poll_apify_hosted_search,
+                run,
+                req,
+                scout_run_id=sid,
+                wait_seconds=_APIFY_PAGE_WAIT_SECONDS,
+            )
+            if report is None:
+                body = f"""<div class="card"><h2>Apify search in progress</h2>
+<p>Status: <b>{html.escape(status)}</b></p>
+<p class="muted">Apify actors often need 1-5 minutes. This page reloads every 5 seconds
+until results are ready (each reload waits up to {_APIFY_PAGE_WAIT_SECONDS}s on Apify).</p>
+<p>Scout run <code>{html.escape(sid)}</code> · Apify run <code>{html.escape(run)}</code></p>
+<p><a href="/">Cancel and start over</a></p></div>"""
+                return _page(body, refresh_seconds=5, title="Apify search…")
+            return _page(_render_results_body(report))
+        except (
+            BudgetExceededError,
+            DailyRunLimitExceededError,
+            ProviderError,
+            ValueError,
+        ) as exc:
+            return _page(
+                f'<div class="card error"><p>{html.escape(str(exc))}</p>'
+                f'<p><a href="/">← Back</a></p></div>'
+            )
+        except Exception:
+            logger.exception("hosted apify poll failed")
+            return _page(
+                '<div class="card error"><p>Could not load Apify results. '
+                "Check APIFY_TOKEN and try again.</p>"
                 '<p><a href="/">← Back</a></p></div>'
             )

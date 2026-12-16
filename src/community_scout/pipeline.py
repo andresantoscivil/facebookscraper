@@ -17,7 +17,7 @@ from community_scout.models import (
     SearchQuery,
     utcnow,
 )
-from community_scout.providers.base import DiscoveryProvider, EnrichmentProvider
+from community_scout.providers.base import DiscoveryProvider, EnrichmentProvider, SearchResult
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +115,9 @@ class Pipeline:
         found = self.discovery.search(
             queries, max_items=max_items, min_members=self.config.min_members or None
         )
+        return self.finish_with_discovery(report, found)
+
+    def finish_with_discovery(self, report: RunReport, found: SearchResult) -> RunReport:
         report.errors.extend(found.warnings)
         candidates = dedupe(found.communities)
         report.candidates = len(candidates)

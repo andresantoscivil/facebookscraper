@@ -23,7 +23,7 @@ from community_scout.parsing import (
 from community_scout.providers.base import ProviderContext, ProviderError, SearchResult
 
 API_BASE = "https://api.apify.com/v2"
-TERMINAL = {"SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"}
+TERMINAL = frozenset({"SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"})
 
 
 class ApifyProvider:
@@ -82,6 +82,74 @@ class ApifyProvider:
         payload.update(self.extra_input)
         return payload
 
+    def _auth_headers(self) -> dict[str, str]:
+        token = self.ctx.require_key(self.env_var)
+        return {"Authorization": f"Bearer {token}"}
+
+    def _run_charge_params(self, max_items: int) -> dict[str, Any]:
+        _, high = self.unit_price()
+        if not high:
+            return {}
+        return {"maxTotalChargeUsd": round(max_items * high, 2) or 0.01}
+
+    def start_run(
+        self,
+        queries: list[SearchQuery],
+        *,
+        max_items: int,
+        min_members: int | None = None,
+    ) -> dict[str, Any]:
+        """Start an Actor run and return immediately (no long HTTP poll)."""
+        headers = self._auth_headers()
+        params: dict[str, Any] = {"waitForFinish": 0, **self._run_charge_params(max_items)}
+        try:
+            payload = self.ctx.http.post_json(
+                f"{API_BASE}/acts/{self.actor_id}/runs",
+                headers=headers,
+                params=params,
+                json=self.build_input(queries, max_items, min_members),
+            )["data"]
+            return dict(payload)
+        except HttpError as exc:
+            raise ProviderError(f"Apify request failed: {exc}") from exc
+
+    def get_run(self, run_id: str, *, wait_for_finish: int = 0) -> dict[str, Any]:
+        headers = self._auth_headers()
+        try:
+            payload = self.ctx.http.get_json(
+                f"{API_BASE}/actor-runs/{run_id}",
+                headers=headers,
+                params={"waitForFinish": wait_for_finish},
+            )["data"]
+            return dict(payload)
+        except HttpError as exc:
+            raise ProviderError(f"Apify request failed: {exc}") from exc
+
+    def result_from_run(self, run: dict[str, Any], *, max_items: int) -> SearchResult:
+        result = SearchResult(requests_made=1)
+        status = run.get("status")
+        if status not in (None, "SUCCEEDED"):
+            result.warnings.append(f"Apify run ended with status {status}")
+        dataset_id = run.get("defaultDatasetId")
+        if not dataset_id:
+            result.warnings.append("Apify run has no dataset yet")
+            return result
+        headers = self._auth_headers()
+        try:
+            items = self.ctx.http.get_json(
+                f"{API_BASE}/datasets/{dataset_id}/items",
+                headers=headers,
+                params={"clean": "true", "format": "json", "limit": max_items},
+            )
+            result.requests_made += 1
+        except HttpError as exc:
+            raise ProviderError(f"Apify request failed: {exc}") from exc
+        for item in items if isinstance(items, list) else []:
+            community = self.to_community(item)
+            if community:
+                result.communities.append(community)
+        return result
+
     def search(
         self,
         queries: list[SearchQuery],
@@ -89,53 +157,29 @@ class ApifyProvider:
         max_items: int,
         min_members: int | None = None,
     ) -> SearchResult:
-        token = self.ctx.require_key(self.env_var)
-        headers = {"Authorization": f"Bearer {token}"}
-        _, high = self.unit_price()
-        params: dict[str, Any] = {"waitForFinish": 60}
-        if high:
-            # Hard spending cap enforced by Apify itself.
-            params["maxTotalChargeUsd"] = round(max_items * high, 2) or 0.01
-
-        result = SearchResult()
-        try:
-            run = self.ctx.http.post_json(
-                f"{API_BASE}/acts/{self.actor_id}/runs",
-                headers=headers,
-                params=params,
-                json=self.build_input(queries, max_items, min_members),
-            )["data"]
-            result.requests_made += 1
-
-            deadline = time.monotonic() + self.run_timeout
-            while run.get("status") not in TERMINAL:
-                if time.monotonic() > deadline:
-                    result.warnings.append("Apify run did not finish in time; partial results")
-                    break
-                self._sleep(self.poll_interval)
+        run = self.start_run(queries, max_items=max_items, min_members=min_members)
+        result = SearchResult(requests_made=1)
+        headers = self._auth_headers()
+        deadline = time.monotonic() + self.run_timeout
+        while run.get("status") not in TERMINAL:
+            if time.monotonic() > deadline:
+                result.warnings.append("Apify run did not finish in time; partial results")
+                break
+            self._sleep(self.poll_interval)
+            try:
                 run = self.ctx.http.get_json(
                     f"{API_BASE}/actor-runs/{run['id']}",
                     headers=headers,
                     params={"waitForFinish": 60},
                 )["data"]
                 result.requests_made += 1
+            except HttpError as exc:
+                raise ProviderError(f"Apify request failed: {exc}") from exc
 
-            if run.get("status") not in (None, "SUCCEEDED"):
-                result.warnings.append(f"Apify run ended with status {run.get('status')}")
-
-            items = self.ctx.http.get_json(
-                f"{API_BASE}/datasets/{run['defaultDatasetId']}/items",
-                headers=headers,
-                params={"clean": "true", "format": "json", "limit": max_items},
-            )
-            result.requests_made += 1
-        except HttpError as exc:
-            raise ProviderError(f"Apify request failed: {exc}") from exc
-
-        for item in items if isinstance(items, list) else []:
-            community = self.to_community(item)
-            if community:
-                result.communities.append(community)
+        collected = self.result_from_run(run, max_items=max_items)
+        result.communities = collected.communities
+        result.warnings.extend(collected.warnings)
+        result.requests_made += collected.requests_made
         return result
 
     def to_community(self, item: dict[str, Any]) -> Community | None:

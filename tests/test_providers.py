@@ -38,6 +38,7 @@ def test_apify_runs_actor_polls_and_maps_items() -> None:
 
     start = calls[0]
     body = json.loads(start.content)
+    assert start.url.params.get("waitForFinish") == "0"
     assert start.headers["authorization"] == "Bearer apify-secret"
     assert "topapi~facebook-groups-search-scraper" in start.url.path
     assert body["searchQueries"] == ["bass fishing"]
@@ -45,7 +46,7 @@ def test_apify_runs_actor_polls_and_maps_items() -> None:
     assert body["maxItems"] == 50
     assert body["minMembers"] == 1000
     assert float(start.url.params["maxTotalChargeUsd"]) == pytest.approx(0.25)
-    assert result.requests_made == 3
+    assert result.requests_made == 4
 
     assert len(result.communities) == 2
     bass, deer = result.communities
