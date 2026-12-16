@@ -6,6 +6,7 @@ import asyncio
 import html
 import logging
 from functools import lru_cache
+from urllib.parse import quote
 
 from fastapi import FastAPI, Form
 from fastapi.responses import HTMLResponse
@@ -36,6 +37,7 @@ th{color:#94a3b8;font-weight:600}
 a{color:#60a5fa}
 .error{color:#f87171}
 .ok{color:#4ade80}
+.muted{color:#94a3b8;font-size:.875rem}
 .row{display:flex;flex-wrap:wrap;gap:1rem}
 .row>*{flex:1;min-width:12rem}
 """
@@ -44,6 +46,29 @@ a{color:#60a5fa}
 @lru_cache(maxsize=1)
 def _service() -> ScoutService:
     return ScoutService()
+
+
+def _group_link_html(community_url: str, *, name: str, group_key: str, provider: str) -> str:
+    if provider == "fake" or group_key.startswith("sample-"):
+        search = f"https://www.facebook.com/search/groups/?q={quote(name)}"
+        return (
+            '<span class="muted">sample</span> '
+            f'<a href="{html.escape(search)}" target="_blank" rel="noopener">Search Facebook</a>'
+        )
+    return f'<a href="{html.escape(community_url)}" target="_blank" rel="noopener">Open group</a>'
+
+
+def _results_intro(provider: str) -> str:
+    if provider == "fake":
+        return (
+            '<p class="muted">Sample run: rankings are for testing. URLs are placeholders — '
+            "use <b>Search Facebook</b> on each row, or switch provider to <b>apify</b> "
+            "for real group links.</p>"
+        )
+    return (
+        '<p class="muted">Links go to Facebook. Private groups may require login; '
+        "some URLs only work when you are signed in to Facebook.</p>"
+    )
 
 
 def _page(body: str, *, title: str = "Facebook Community Scout") -> HTMLResponse:
@@ -158,17 +183,25 @@ Your App Secret default provider is <b>{html.escape(configured)}</b> when you se
                 req,
                 enforce_daily_budget=True,
             )
-            rows = "".join(
-                f"<tr><td>{item.rank}</td><td>{item.score.total:.1f}</td>"
-                f"<td>{html.escape(item.community.name)}</td>"
-                f"<td>{item.community.member_count or '?'}</td>"
-                f'<td><a href="{html.escape(item.community.url)}" target="_blank" rel="noopener">'
-                f"link</a></td></tr>"
-                for item in report.results[:50]
-            )
+            row_parts: list[str] = []
+            for item in report.results[:50]:
+                link = _group_link_html(
+                    item.community.url,
+                    name=item.community.name,
+                    group_key=item.community.key,
+                    provider=report.provider,
+                )
+                row_parts.append(
+                    f"<tr><td>{item.rank}</td><td>{item.score.total:.1f}</td>"
+                    f"<td>{html.escape(item.community.name)}</td>"
+                    f"<td>{item.community.member_count or '?'}</td>"
+                    f"<td>{link}</td></tr>"
+                )
+            rows = "".join(row_parts)
             body = f"""<div class="card"><h2>Results</h2>
+{_results_intro(report.provider)}
 <p>Run <code>{html.escape(report.run_id)}</code> — kept {report.kept} of {report.candidates}.</p>
-<table><thead><tr><th>#</th><th>Score</th><th>Group</th><th>Members</th><th>URL</th></tr></thead>
+<table><thead><tr><th>#</th><th>Score</th><th>Group</th><th>Members</th><th>Link</th></tr></thead>
 <tbody>{rows}</tbody></table>
 <p><a href="/">← New search</a></p></div>"""
             return _page(body)
