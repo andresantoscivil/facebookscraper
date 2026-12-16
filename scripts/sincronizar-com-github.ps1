@@ -38,7 +38,8 @@ if (-not (Test-Path (Join-Path $ProjectDir ".git"))) {
     }
     git remote add origin https://github.com/andresantoscivil/facebookscraper.git
     git fetch origin main
-    git checkout -B main origin/main
+    git clean -fd
+    git checkout -B main origin/main -f
 } else {
     Write-Host "Baixando ultima versao do main..."
     $remotes = @(git remote)
@@ -47,7 +48,9 @@ if (-not (Test-Path (Join-Path $ProjectDir ".git"))) {
         git remote add origin https://github.com/andresantoscivil/facebookscraper.git
     }
     git fetch origin main
-    git checkout main 2>$null
+    # Remove untracked files that block checkout (.env, data/, .venv stay ignored)
+    git clean -fd
+    git checkout -B main origin/main -f
     git reset --hard origin/main
 }
 
