@@ -1,4 +1,4 @@
-# Abre o Facebook Community Scout no PC (janela ou navegador).
+# Abre o Facebook Community Scout no PC.
 param(
     [string]$ProjectDir = "",
     [int]$Port = 8765,
