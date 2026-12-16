@@ -20,7 +20,9 @@ from community_scout.cost import BudgetExceededError
 from community_scout.models import CostEstimate, RunReport
 from community_scout.providers.base import ProviderError
 from community_scout.service import ScoutService, SearchRequest
-from community_scout.storage.exporters import export_results, flatten
+from community_scout.storage.exporters import export_flat_rows, export_results, flatten
+
+ALL_SAVED_GRID_LIMIT = 20_000
 
 
 class GuiState:
@@ -54,6 +56,26 @@ COLUMN_DEFS = [
 
 def _niche_options() -> list[str]:
     return [n.name for n in STATE.service.audience().niches]
+
+
+def _all_saved_grid_rows(service: ScoutService) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for rank, row in enumerate(service.top_communities(ALL_SAVED_GRID_LIMIT, 0.0), start=1):
+        c = row["community"]
+        s = row.get("score") or {}
+        rows.append(
+            {
+                "rank": rank,
+                "score": row.get("best_score", s.get("total", 0)),
+                "name": c.get("name", ""),
+                "url": c.get("url", ""),
+                "member_count": c.get("member_count"),
+                "posts_per_day": c.get("posts_per_day"),
+                "privacy": c.get("privacy"),
+                "matched_niches": "; ".join(s.get("matched_niches") or []),
+            }
+        )
+    return rows
 
 
 def _run_search(
@@ -150,8 +172,15 @@ def _build_dashboard(*, hosted: bool) -> None:
                     row["description"]
                 )
 
-    def refresh_grid(report: RunReport | None) -> None:
-        rows = [flatten(item) for item in (report.results if report else [])]
+    def grid_rows(report: RunReport | None, scope: str) -> list[dict[str, Any]]:
+        if scope == "all":
+            return _all_saved_grid_rows(STATE.service)
+        return [flatten(item) for item in (report.results if report else [])]
+
+    def refresh_grid(report: RunReport | None = None) -> None:
+        report = STATE.last_report if report is None else report
+        scope = str(results_scope.value)
+        rows = grid_rows(report, scope)
         grid.options["rowData"] = rows
         grid.update()
 
@@ -212,10 +241,18 @@ def _build_dashboard(*, hosted: bool) -> None:
             )
             STATE.last_report = report
             refresh_grid(report)
-            status_line.set_text(
-                f"Run {report.run_id}: {report.kept} kept of {report.candidates} candidates "
-                f"({report.provider}{' + ' + report.enricher if report.enricher else ''})"
-            )
+            total_saved = STATE.service.saved_community_count()
+            if results_scope.value == "all":
+                status_line.set_text(
+                    f"Run {report.run_id}: +{report.kept} groups saved. "
+                    f"List shows {len(grid_rows(report, 'all'))} of {total_saved} unique groups on disk."
+                )
+            else:
+                status_line.set_text(
+                    f"Run {report.run_id}: {report.kept} kept of {report.candidates} candidates "
+                    f"({report.provider}{' + ' + report.enricher if report.enricher else ''}). "
+                    f'All {total_saved} saved groups: switch list to "All saved groups".'
+                )
             for warning in report.errors[:5]:
                 ui.notify(warning, type="warning", multi=True)
             ui.notify(f"Found {report.kept} ranked groups", type="positive")
@@ -230,14 +267,23 @@ def _build_dashboard(*, hosted: bool) -> None:
             search_btn.enable()
 
     def export_csv() -> None:
-        if not STATE.last_report or not STATE.last_report.results:
+        rows: list[dict[str, Any]] = list(grid.options.get("rowData") or [])
+        if not rows:
+            if STATE.last_report and STATE.last_report.results:
+                rows = [flatten(item) for item in STATE.last_report.results]
+        if not rows:
             ui.notify("No results to export", type="warning")
             return
         exports = STATE.service.settings.app.exports_dir
         exports.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-        path = exports / f"scout-{STATE.last_report.run_id}-{stamp}.csv"
-        export_results(STATE.last_report.results, path)
+        tag = (
+            "all-saved"
+            if results_scope.value == "all"
+            else (STATE.last_report.run_id if STATE.last_report else "export")
+        )
+        path = exports / f"scout-{tag}-{stamp}.csv"
+        export_flat_rows(rows, path)
         ui.notify(f"Saved {path}", type="positive", close_button=True)
 
     @ui.refreshable
@@ -381,9 +427,34 @@ def _build_dashboard(*, hosted: bool) -> None:
                             )
                             ui.button("Export CSV", on_click=export_csv, icon="download")
 
-                status_line = ui.label("Run a search to see ranked groups.").classes(
-                    "text-caption text-gray-400 mt-2"
-                )
+                results_scope = ui.select(
+                    {
+                        "all": "All saved groups on this PC (keeps growing)",
+                        "current": "This run only",
+                    },
+                    value="all" if not hosted else "current",
+                    label="Results list",
+                ).classes("w-full max-w-md mt-2")
+
+                def on_scope_change() -> None:
+                    refresh_grid()
+                    if results_scope.value == "all":
+                        n = STATE.service.saved_community_count()
+                        status_line.set_text(
+                            f"Showing unique groups from data/scout.db ({n} saved, ranked by score)."
+                        )
+                    elif STATE.last_report:
+                        status_line.set_text(
+                            f"Showing run {STATE.last_report.run_id} only ({STATE.last_report.kept} groups)."
+                        )
+
+                results_scope.on_value_change(on_scope_change)
+
+                status_line = ui.label(
+                    "New searches save to data/scout.db; this list defaults to all saved groups."
+                    if not hosted
+                    else "Run a search to see ranked groups."
+                ).classes("text-caption text-gray-400 mt-2")
                 grid = ui.aggrid(
                     {
                         "columnDefs": COLUMN_DEFS,
@@ -394,6 +465,8 @@ def _build_dashboard(*, hosted: bool) -> None:
                         "defaultColDef": {"sortable": True, "filter": True, "resizable": True},
                     }
                 ).classes("w-full mt-4")
+                if not hosted and STATE.service.saved_community_count() > 0:
+                    refresh_grid()
 
             with ui.tab_panel(history_tab):
                 ui.label("Click a row to load results in the Search tab.").classes(

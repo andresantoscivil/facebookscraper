@@ -155,6 +155,14 @@ class SqliteStore:
                 ).fetchone()
         return RunReport.model_validate_json(row["report_json"]) if row else None
 
+    def count_communities(self, min_score: float = 0.0) -> int:
+        with self._conn() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS c FROM communities WHERE best_score >= ?",
+                (min_score,),
+            ).fetchone()
+        return int(row["c"] if row else 0)
+
     def top_communities(self, limit: int = 50, min_score: float = 0.0) -> list[dict[str, Any]]:
         with self._conn() as conn:
             rows = conn.execute(

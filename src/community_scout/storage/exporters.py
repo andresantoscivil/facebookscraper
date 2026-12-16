@@ -63,6 +63,17 @@ def export_results_csv_bytes(results: list[ScoredCommunity]) -> bytes:
     return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 
+def export_flat_rows(rows: list[dict[str, Any]], path: Path | str) -> Path:
+    """Write pre-flattened grid rows to CSV (same columns as :func:`flatten`)."""
+    path = Path(path).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=CSV_COLUMNS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
 def export_results(
     results: list[ScoredCommunity],
     path: Path | str,

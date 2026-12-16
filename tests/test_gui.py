@@ -57,6 +57,58 @@ def test_run_search_tolerates_legacy_service_signature(monkeypatch: pytest.Monke
     assert report.dry_run
 
 
+def test_all_saved_grid_rows_shape() -> None:
+    from community_scout.interfaces.gui import _all_saved_grid_rows
+    from community_scout.models import (
+        Community,
+        CostEstimate,
+        RunReport,
+        ScoreBreakdown,
+        ScoredCommunity,
+    )
+    from community_scout.service import ScoutService
+    from community_scout.storage.sqlite import SqliteStore
+
+    store = SqliteStore(":memory:")
+    svc = ScoutService(store=store)
+    score = ScoreBreakdown(
+        popularity=10,
+        activity=10,
+        niche_fit=10,
+        us_fit=10,
+        audience_fit=10,
+        openness=10,
+        penalty=0,
+        total=80.0,
+        matched_niches=["fishing"],
+    )
+    report = RunReport(
+        run_id="r1",
+        audience="test",
+        provider="fake",
+        enricher=None,
+        queries=[],
+        estimate=CostEstimate(),
+        results=[
+            ScoredCommunity(
+                rank=1,
+                community=Community(
+                    key="g1",
+                    name="Group One",
+                    url="https://facebook.com/groups/1",
+                    source_provider="fake",
+                    source_query="q",
+                ),
+                score=score,
+            )
+        ],
+    )
+    store.save_run(report)
+    rows = _all_saved_grid_rows(svc)
+    assert len(rows) == 1
+    assert rows[0]["name"] == "Group One"
+
+
 def test_run_search_tolerates_oldest_service_signature(monkeypatch: pytest.MonkeyPatch) -> None:
     from community_scout.interfaces.gui import _run_search
     from community_scout.models import CostEstimate, RunReport

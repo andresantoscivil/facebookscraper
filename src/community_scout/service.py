@@ -227,6 +227,9 @@ class ScoutService:
     def top_communities(self, limit: int = 50, min_score: float = 0.0) -> list[dict[str, Any]]:
         return self.store.top_communities(limit, min_score)
 
+    def saved_community_count(self, min_score: float = 0.0) -> int:
+        return self.store.count_communities(min_score)
+
     def leaderboard(
         self,
         *,
