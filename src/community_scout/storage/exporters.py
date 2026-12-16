@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,15 @@ def flatten(item: ScoredCommunity) -> dict[str, Any]:
         "source_query": c.source_query,
         "enriched_by": c.enriched_by,
     }
+
+
+def export_results_csv_bytes(results: list[ScoredCommunity]) -> bytes:
+    """CSV with UTF-8 BOM so Excel / Google Sheets open accents correctly."""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=CSV_COLUMNS)
+    writer.writeheader()
+    writer.writerows(flatten(item) for item in results)
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
 
 
 def export_results(

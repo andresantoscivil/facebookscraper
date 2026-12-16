@@ -76,6 +76,16 @@ def test_apify_hosted_rejects_all_niches_option(monkeypatch) -> None:
     assert "ampla" in response.text.lower() or "nicho" in response.text.lower()
 
 
+def test_results_csv_requires_valid_run_id() -> None:
+    app = FastAPI()
+    mount_hosted_ui(app)
+    client = TestClient(app)
+    bad = client.get("/run-search/results.csv?run_id=not-valid")
+    assert bad.status_code == 400
+    missing = client.get("/run-search/results.csv?run_id=abcd1234abcd")
+    assert missing.status_code == 404
+
+
 def test_apify_hosted_accepts_custom_terms_only(monkeypatch) -> None:
     monkeypatch.setattr(hosted_ui, "is_grok_hosted", lambda: True)
     app = FastAPI()

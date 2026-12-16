@@ -13,16 +13,17 @@ from urllib.parse import quote, urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, Query
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from community_scout.cost import (
     BudgetExceededError,
     DailyRunLimitExceededError,
 )
 from community_scout.hosting import is_grok_hosted
-from community_scout.models import RunReport
+from community_scout.models import RunReport, ScoredCommunity
 from community_scout.providers.base import ProviderError
 from community_scout.service import ScoutService, SearchRequest
+from community_scout.storage.exporters import export_results_csv_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -102,7 +103,10 @@ _NAV_TABS: tuple[tuple[str, str, str], ...] = (
     ("runs", "/dashboard/runs", "Runs"),
     ("leaderboard", "/dashboard/leaderboard", "Leaderboard"),
 )
-_HOSTED_DB_NOTE = "Histórico desta sessão do servidor; pode sumir após cold start ou novo deploy."
+_HOSTED_DB_NOTE = (
+    "Histórico desta sessão do servidor; pode sumir após cold start ou novo deploy. "
+    "Baixe o CSV da run para guardar na planilha."
+)
 
 _RESULTS_FILTER_SCRIPT = """
 (function(){
@@ -312,7 +316,9 @@ def _render_results_body(report: RunReport, niche_names: list[str]) -> str:
     return f"""<div class="card"><h2>Results</h2>
 {_run_meta(report)}
 {_results_intro(report.provider, sample_names=sample_names)}
-<p>Run <code>{html.escape(report.run_id)}</code></p>
+<p>Run <code>{html.escape(report.run_id)}</code>
+<a class="btn-secondary" style="margin-left:.75rem"
+ href="/run-search/results.csv?run_id={quote(report.run_id)}">Baixar CSV (planilha)</a></p>
 <div class="filter-bar">
 <label>Filtrar nicho
 <select id="niche-filter">{_niche_options_html(filter_niches)}</select></label>
@@ -477,7 +483,9 @@ def _render_runs_body(runs: list[dict[str, Any]]) -> str:
     rows = []
     for row in runs:
         rid = html.escape(str(row["run_id"]))
-        url = f"/run-search/results?run_id={quote(str(row['run_id']))}"
+        run_id = str(row["run_id"])
+        url = f"/run-search/results?run_id={quote(run_id)}"
+        csv_url = f"/run-search/results.csv?run_id={quote(run_id)}"
         rows.append(
             "<tr>"
             f"<td>{html.escape(_format_run_time(str(row['started_at'])))}</td>"
@@ -485,12 +493,14 @@ def _render_runs_body(runs: list[dict[str, Any]]) -> str:
             f"<td>{html.escape(str(row['audience']))}</td>"
             f"<td>{html.escape(str(row['provider']))}</td>"
             f"<td>{row['candidates']} → {row['kept']}</td>"
-            f"<td>${float(row['usd_high']):.2f}</td></tr>"
+            f"<td>${float(row['usd_high']):.2f}</td>"
+            f'<td><a href="{html.escape(csv_url)}">CSV</a></td></tr>'
         )
     return f"""<div class="card"><h2>Runs</h2>
 <div class="kpi-row"><span class="kpi">Total <b>{len(runs)}</b></span></div>
 <div class="table-wrap"><table class="data striped"><thead><tr>
-<th>Quando</th><th>Run</th><th>Audience</th><th>Provider</th><th>Resultado</th><th>Custo est.</th>
+<th>Quando</th><th>Run</th><th>Audience</th><th>Provider</th><th>Resultado</th>
+<th>Custo est.</th><th>Planilha</th>
 </tr></thead><tbody>{"".join(rows)}</tbody></table></div></div>"""
 
 
@@ -534,6 +544,8 @@ def _render_leaderboard_body(
 <th>Score</th><th>Group</th><th>Members</th><th>Nichos</th><th>Privacy</th><th>Link</th>
 </tr></thead><tbody>{"".join(row_html)}</tbody></table></div>"""
     return f"""<div class="card"><h2>Leaderboard</h2>
+<p><a class="btn-secondary" href="/dashboard/leaderboard.csv?niche={quote(niche)}"
+>Exportar leaderboard CSV</a></p>
 <form class="filter-bar" method="get" action="/dashboard/leaderboard">
 <label>Nicho <select name="niche" onchange="this.form.submit()">
 {_niche_options_html(niche_names, selected=niche)}</select></label>
@@ -666,6 +678,48 @@ No hosted, até {_HOSTED_MAX_EXTRA_TERMS} termos; pode combinar nicho + termos e
                 '<p><a href="/">← Back</a></p></div>'
             )
         return _page(_render_results_body(report, niche_names), active_tab="search")
+
+    @app.get("/run-search/results.csv", include_in_schema=False)
+    def run_search_results_csv(run_id: str = "") -> Response:
+        if not _SCOUT_RUN_ID.match(run_id):
+            return Response(status_code=400, content="Invalid run id")
+        report = svc.run(run_id)
+        if report is None:
+            return Response(status_code=404, content="Run not found on this server instance")
+        body = export_results_csv_bytes(report.results)
+        filename = f"scout-{run_id}.csv"
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "cache-control": "private, no-store",
+            },
+        )
+
+    def _rows_to_scored(rows: list[dict[str, Any]]) -> list[ScoredCommunity]:
+        out: list[ScoredCommunity] = []
+        for row in rows:
+            payload = {k: v for k, v in row.items() if k != "best_score"}
+            out.append(ScoredCommunity.model_validate(payload))
+        return out
+
+    @app.get("/dashboard/leaderboard.csv", include_in_schema=False)
+    def dashboard_leaderboard_csv(
+        niche: str = "",
+        min_score: float = Query(35.0, ge=0, le=100),
+        limit: int = Query(200, ge=1, le=200),
+    ) -> Response:
+        rows = svc.leaderboard(niche=niche or None, min_score=min_score, limit=limit)
+        body = export_results_csv_bytes(_rows_to_scored(rows))
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="scout-leaderboard.csv"',
+                "cache-control": "private, no-store",
+            },
+        )
 
     @app.post("/run-search", include_in_schema=False, response_model=None)
     async def run_search(
