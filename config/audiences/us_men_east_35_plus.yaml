@@ -1,0 +1,84 @@
+# US men 35+ with search bias toward Eastern / Southern states (multiplied queries).
+# Outdoor hobby research: hiking/outdoor groups skew 30-55 with concentration in NE and suburban East.
+
+id: us_men_east_35_plus
+name: US men 35+ (East)
+description: >
+  Same male 35+ US targeting as the broad profile, but default search locations are Eastern and
+  Southern states (FL, NY, PA, GA, NC, etc.). Good for striper fishing, whitetail, NHL fans, beaches.
+target:
+  country: US
+  gender: male
+  min_age: 35
+
+niches:
+  - name: fishing_east
+    weight: 0.9
+    search: ["striped bass fishing", "flounder fishing", "ice fishing"]
+    match: ["striper", "striped bass", "flounder", "fishing", "chesapeake"]
+  - name: hunting_whitetail
+    weight: 0.9
+    search: ["whitetail deer hunting", "pennsylvania hunting", "maine hunting"]
+    match: ["whitetail", "deer hunting", "rut", "bowhunting"]
+  - name: nfl_fans
+    weight: 0.75
+    search: ["buffalo bills fans", "philadelphia eagles fans", "new england patriots fans"]
+    match: ["nfl", "eagles", "patriots", "bills", "football fans"]
+  - name: boating
+    weight: 0.8
+    search: ["boat owners", "cabin cruiser", "fishing charter"]
+    match: ["boat", "boating", "marina", "charter"]
+  - name: trucks
+    weight: 0.8
+    search: ["ford f150", "diesel truck", "plow truck"]
+    match: ["truck", "diesel", "f150", "4x4"]
+  - name: firearms
+    weight: 0.85
+    search: ["gun club", "sporting clays"]
+    match: ["gun", "range", "clays", "hunting rifle"]
+  - name: golf
+    weight: 0.8
+    search: ["golf league", "public golf"]
+    match: ["golf", "golfers", "course"]
+  - name: home_improvement
+    weight: 0.65
+    search: ["home improvement", "basement finish"]
+    match: ["diy", "renovation", "contractor", "basement"]
+  - name: veterans
+    weight: 0.85
+    search: ["veterans east coast", "american legion"]
+    match: ["veteran", "legion", "vfw", "military"]
+
+# Kept short: each term x each state increases Apify cost.
+locations:
+  - Florida
+  - Georgia
+  - North Carolina
+  - Pennsylvania
+  - New York
+  - New Jersey
+  - Virginia
+  - Ohio
+  - Massachusetts
+  - South Carolina
+
+audience_signals:
+  positive: ["men", "guys", "dads", "veterans", "over 40", "east coast", "new england", "southern men"]
+  negative: ["women", "ladies", "teens", "gen z", "college students"]
+
+us_signals: ["usa", "united states", "america", "american", "u.s.", "east coast"]
+foreign_signals: ["uk", "australia", "canada", "india"]
+
+penalty_terms: ["buy sell", "classifieds", "jobs", "giveaway"]
+
+scoring:
+  weights:
+    popularity: 0.30
+    activity: 0.15
+    niche_fit: 0.25
+    us_fit: 0.18
+    audience_fit: 0.07
+    openness: 0.05
+  unknown_activity: 0.3
+  penalty_per_term: 15
+  penalty_per_negative_signal: 10

@@ -1,0 +1,77 @@
+# US men roughly 45-54 (core Gen X on Facebook).
+# Meta US reach: ~35M users aged 45-54. Groups skew to golf, hunting, boats, career/health.
+
+id: us_men_45_54
+name: US men 45-54
+description: >
+  US men in their late 40s and early 50s. Emphasizes established hobbies (golf, hunting, boating),
+  veterans, and groups that mention experience, Gen X, or midlife — not youth sports parents only.
+target:
+  country: US
+  gender: male
+  min_age: 45
+
+niches:
+  - name: golf
+    weight: 0.9
+    search: ["mens golf league", "golf scramble", "senior golf not seniors only"]
+    match: ["golf", "golfers", "handicap", "country club", "golf league"]
+  - name: hunting
+    weight: 0.9
+    search: ["deer hunting", "whitetail hunting", "duck hunting"]
+    match: ["hunting", "whitetail", "deer camp", "duck hunting", "bowhunting"]
+  - name: fishing
+    weight: 0.85
+    search: ["bass fishing tournament", "offshore fishing", "fly fishing"]
+    match: ["fishing", "bass", "offshore", "angling"]
+  - name: boating
+    weight: 0.85
+    search: ["boat owners", "fishing boat", "pontoon boat"]
+    match: ["boat", "boating", "pontoon", "marina", "captain"]
+  - name: classic_cars
+    weight: 0.85
+    search: ["classic cars", "muscle cars restoration"]
+    match: ["classic car", "muscle car", "restoration", "car show"]
+  - name: veterans
+    weight: 0.9
+    search: ["veterans brotherhood", "vfw", "american legion"]
+    match: ["veteran", "vfw", "legion", "military", "usmc", "army"]
+  - name: woodworking
+    weight: 0.8
+    search: ["fine woodworking", "furniture building", "wood shop"]
+    match: ["woodworking", "woodshop", "cabinet", "furniture"]
+  - name: motorcycles
+    weight: 0.8
+    search: ["harley davidson", "touring motorcycles"]
+    match: ["harley", "motorcycle", "touring", "biker"]
+  - name: grilling_bbq
+    weight: 0.75
+    search: ["competition bbq", "brisket smoking"]
+    match: ["bbq", "brisket", "competition bbq", "pitmaster"]
+  - name: mens_health
+    weight: 0.65
+    search: ["mens health over 40", "prostate support group men"]
+    match: ["mens health", "men's health", "over 40", "over 50", "fit after 45"]
+
+locations: []
+
+audience_signals:
+  positive: ["men", "guys", "gen x", "over 45", "over 50", "midlife", "veterans", "experienced", "old school"]
+  negative: ["women", "ladies", "teens", "college", "gen z", "young moms", "little league moms"]
+
+us_signals: ["usa", "united states", "america", "american", "u.s."]
+foreign_signals: ["uk", "australia", "canada", "india", "philippines"]
+
+penalty_terms: ["buy sell", "classifieds", "work from home scam", "crypto"]
+
+scoring:
+  weights:
+    popularity: 0.30
+    activity: 0.14
+    niche_fit: 0.26
+    us_fit: 0.15
+    audience_fit: 0.10
+    openness: 0.05
+  unknown_activity: 0.3
+  penalty_per_term: 15
+  penalty_per_negative_signal: 10

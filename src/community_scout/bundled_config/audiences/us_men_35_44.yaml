@@ -1,0 +1,78 @@
+# US men roughly 35-44 (Gen X / older Millennial on Facebook).
+# Meta US reach: ~48M users aged 35-44 on Facebook/Instagram (2025 estimates).
+# Strong group niches: fantasy sports, trucks, firearms, dads, home gym, outdoor weekends.
+
+id: us_men_35_44
+name: US men 35-44
+description: >
+  Men in the United States in their late 30s and early 40s. Scoring favors active hobby
+  groups (sports, trucks, parenting) and wording like dads, guys, Gen X — not college or teen groups.
+target:
+  country: US
+  gender: male
+  min_age: 35
+
+niches:
+  - name: fantasy_sports
+    weight: 0.85
+    search: ["fantasy football", "dynasty fantasy football", "fantasy baseball league"]
+    match: ["fantasy football", "fantasy sports", "dynasty", "dfs", "nfl", "football pool"]
+  - name: dads_parenting
+    weight: 0.9
+    search: ["dads group", "fatherhood", "new dads support"]
+    match: ["dads", "fathers", "fatherhood", "dad life", "parenting dads"]
+  - name: trucks_4x4
+    weight: 0.85
+    search: ["ford f150 owners", "toyota tacoma", "jeep wrangler owners", "overlanding setup"]
+    match: ["truck", "f150", "tacoma", "silverado", "4x4", "overland", "jeep"]
+  - name: firearms
+    weight: 0.85
+    search: ["ar15 owners", "concealed carry", "gun range local"]
+    match: ["gun", "firearm", "ar15", "ccw", "concealed carry", "range day"]
+  - name: fishing
+    weight: 0.8
+    search: ["bass fishing", "kayak fishing", "saltwater fishing"]
+    match: ["fishing", "angler", "bass", "kayak fish"]
+  - name: home_gym
+    weight: 0.75
+    search: ["home gym", "garage gym", "powerlifting over 40"]
+    match: ["home gym", "garage gym", "powerlifting", "crossfit", "strength training"]
+  - name: woodworking_diy
+    weight: 0.75
+    search: ["woodworking projects", "home workshop", "diy man cave"]
+    match: ["woodworking", "workshop", "diy", "man cave"]
+  - name: golf
+    weight: 0.7
+    search: ["golf league", "weekend golfers"]
+    match: ["golf", "golfers", "handicap", "tee time"]
+  - name: grilling
+    weight: 0.75
+    search: ["bbq smoking", "pellet grill", "backyard bbq"]
+    match: ["bbq", "smoker", "grill", "brisket", "traeger"]
+  - name: motorcycles
+    weight: 0.75
+    search: ["motorcycle riders group", "harley owners"]
+    match: ["motorcycle", "harley", "biker", "riders"]
+
+locations: []
+
+audience_signals:
+  positive: ["men", "guys", "dads", "fathers", "gen x", "over 35", "over 40", "thursday night", "weekend warriors"]
+  negative: ["women", "ladies", "moms", "teens", "college students", "gen z", "high school", "sorority"]
+
+us_signals: ["usa", "united states", "america", "american", "u.s."]
+foreign_signals: ["uk", "australia", "canada", "india", "philippines", "nigeria"]
+
+penalty_terms: ["buy sell", "classifieds", "jobs hiring", "crypto signals", "onlyfans"]
+
+scoring:
+  weights:
+    popularity: 0.32
+    activity: 0.18
+    niche_fit: 0.24
+    us_fit: 0.14
+    audience_fit: 0.07
+    openness: 0.05
+  unknown_activity: 0.3
+  penalty_per_term: 15
+  penalty_per_negative_signal: 10

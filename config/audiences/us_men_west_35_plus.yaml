@@ -1,0 +1,83 @@
+# US men 35+ with search bias toward Western / Mountain states.
+# Research: outdoor recreation and overlanding communities concentrate in West + higher income hikers 30-55.
+
+id: us_men_west_35_plus
+name: US men 35+ (West)
+description: >
+  US men 35+ with default locations in Western states (TX, CA, CO, AZ, etc.). Emphasizes overlanding,
+  elk hunting, desert trucks, ranch, ski country hobbies — not East-coast-only topics.
+target:
+  country: US
+  gender: male
+  min_age: 35
+
+niches:
+  - name: overlanding
+    weight: 0.9
+    search: ["overlanding", "roof top tent", "desert off road"]
+    match: ["overland", "overlanding", "off road", "4x4", "trail"]
+  - name: hunting_west
+    weight: 0.9
+    search: ["elk hunting", "mule deer hunting", "antelope hunting"]
+    match: ["elk", "mule deer", "hunting", "outfitter", "western hunting"]
+  - name: fishing_west
+    weight: 0.85
+    search: ["trout fishing", "salmon fishing", "bass fishing lake"]
+    match: ["trout", "salmon", "fishing", "fly fishing"]
+  - name: trucks_jeeps
+    weight: 0.85
+    search: ["toyota tacoma overland", "jeep gladiator", "ram power wagon"]
+    match: ["tacoma", "jeep", "truck", "4x4", "lifted"]
+  - name: firearms_long_range
+    weight: 0.85
+    search: ["long range shooting", "precision rifle"]
+    match: ["long range", "precision", "rifle", "prs"]
+  - name: ranch_farm
+    weight: 0.75
+    search: ["cattle ranch", "small farm", "tractor owners"]
+    match: ["ranch", "cattle", "farm", "tractor", "rodeo"]
+  - name: skiing_outdoors
+    weight: 0.7
+    search: ["backcountry skiing", "snowmobile"]
+    match: ["ski", "snowmobile", "mountain", "backcountry"]
+  - name: golf
+    weight: 0.75
+    search: ["desert golf", "golf buddies"]
+    match: ["golf", "golfers"]
+  - name: bbq
+    weight: 0.75
+    search: ["texas bbq", "brisket smoking"]
+    match: ["bbq", "brisket", "texas bbq", "smoker"]
+
+locations:
+  - Texas
+  - California
+  - Colorado
+  - Arizona
+  - Washington
+  - Oregon
+  - Utah
+  - Nevada
+  - Montana
+  - Idaho
+
+audience_signals:
+  positive: ["men", "guys", "cowboys", "western", "veterans", "over 40", "desert", "mountain men", "dads"]
+  negative: ["women", "ladies", "teens", "gen z", "college students"]
+
+us_signals: ["usa", "united states", "america", "american", "u.s.", "southwest", "rocky mountains"]
+foreign_signals: ["uk", "australia", "canada", "mexico city"]
+
+penalty_terms: ["buy sell", "classifieds", "jobs", "crypto"]
+
+scoring:
+  weights:
+    popularity: 0.30
+    activity: 0.15
+    niche_fit: 0.25
+    us_fit: 0.18
+    audience_fit: 0.07
+    openness: 0.05
+  unknown_activity: 0.3
+  penalty_per_term: 15
+  penalty_per_negative_signal: 10

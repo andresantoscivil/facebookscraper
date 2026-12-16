@@ -130,7 +130,10 @@ def test_scout_home_resolves_paths_from_any_directory(
     settings = load_settings()
     assert settings.app.audiences_dir == repo / "config/audiences"
     assert settings.app.db_path == repo / "data/scout.db"
-    assert ScoutService(settings, store=SqliteStore(":memory:")).audiences()
+    names = ScoutService(settings, store=SqliteStore(":memory:")).audiences()
+    assert "us_men_35_44" in names
+    assert "us_men_east_35_plus" in names
+    assert len(names) >= 6
 
 
 def test_report_serializes_to_json(service: ScoutService) -> None:

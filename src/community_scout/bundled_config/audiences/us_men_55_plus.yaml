@@ -1,0 +1,77 @@
+# US men 55+ (Boomers and older on Facebook — large Meta cohort, ~63M US 55+ cross-platform).
+# Groups: RV, retirement, classic cars, pickleball, veterans, gardening, church men's (optional).
+
+id: us_men_55_plus
+name: US men 55+
+description: >
+  US men aged 55 and older. Scoring favors retirement-age hobbies, RV travel, veterans,
+  classic cars, pickleball, and signals like retired, boomers, grandpas — penalizes teen/youth groups.
+target:
+  country: US
+  gender: male
+  min_age: 55
+
+niches:
+  - name: rv_camping
+    weight: 0.85
+    search: ["rv owners", "class a motorhome", "rv travel full time"]
+    match: ["rv", "motorhome", "camper", "fifth wheel", "full time rv"]
+  - name: retirement_lifestyle
+    weight: 0.75
+    search: ["retired men", "retirement hobbies", "snowbird rv"]
+    match: ["retired", "retirement", "snowbird", "senior men", "golden years"]
+  - name: classic_cars
+    weight: 0.9
+    search: ["classic car club", "antique automobiles"]
+    match: ["classic car", "antique car", "car club", "restoration"]
+  - name: pickleball
+    weight: 0.8
+    search: ["mens pickleball", "pickleball 55"]
+    match: ["pickleball", "paddle"]
+  - name: golf
+    weight: 0.85
+    search: ["senior golf", "mens golf 55"]
+    match: ["golf", "senior golf", "golfers"]
+  - name: veterans
+    weight: 0.95
+    search: ["vietnam veterans", "korean war veterans", "vfw post"]
+    match: ["veteran", "vietnam", "vfw", "legion", "military service"]
+  - name: fishing_hunting
+    weight: 0.85
+    search: ["fishing buddies", "senior hunting"]
+    match: ["fishing", "hunting", "angler", "deer camp"]
+  - name: woodworking
+    weight: 0.8
+    search: ["woodworking retirement", "woodturning"]
+    match: ["woodworking", "woodturning", "shop time"]
+  - name: investing_income
+    weight: 0.65
+    search: ["dividend investing retirees", "social security planning"]
+    match: ["dividend", "retirement income", "social security", "pension"]
+  - name: gardening_outdoors
+    weight: 0.6
+    search: ["mens gardening", "lawn care enthusiasts"]
+    match: ["garden", "lawn care", "landscaping", "raised beds"]
+
+locations: []
+
+audience_signals:
+  positive: ["men", "retired", "retirement", "boomers", "baby boomer", "over 55", "over 60", "grandpa", "grandfathers", "senior men", "old timers"]
+  negative: ["women", "ladies", "teens", "college", "gen z", "mom group", "young parents"]
+
+us_signals: ["usa", "united states", "america", "american", "u.s."]
+foreign_signals: ["uk", "australia", "canada", "india"]
+
+penalty_terms: ["buy sell", "medicare scam", "crypto", "work from home"]
+
+scoring:
+  weights:
+    popularity: 0.28
+    activity: 0.12
+    niche_fit: 0.24
+    us_fit: 0.15
+    audience_fit: 0.16
+    openness: 0.05
+  unknown_activity: 0.35
+  penalty_per_term: 15
+  penalty_per_negative_signal: 10
