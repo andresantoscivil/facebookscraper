@@ -47,7 +47,9 @@ def test_run_search_tolerates_legacy_service_signature(monkeypatch: pytest.Monke
     real_search = ScoutService.search
 
     def legacy_search(self, request, *, enforce_daily_budget=False):
-        return real_search(self, request, allow_force=False, enforce_daily_budget=enforce_daily_budget)
+        return real_search(
+            self, request, allow_force=False, enforce_daily_budget=enforce_daily_budget
+        )
 
     monkeypatch.setattr(ScoutService, "search", legacy_search)
 
