@@ -32,7 +32,10 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 if (-not (Test-Path (Join-Path $ProjectDir ".git"))) {
     Write-Host "Ligando esta pasta ao GitHub (mantem .env e data/)..."
     git init
-    git remote remove origin 2>$null
+    $existingRemotes = @(git remote)
+    if ($existingRemotes -contains "origin") {
+        git remote remove origin
+    }
     git remote add origin https://github.com/andresantoscivil/facebookscraper.git
     git fetch origin main
     git checkout -B main origin/main
