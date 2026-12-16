@@ -35,3 +35,21 @@ def test_run_gui_imports() -> None:
     from community_scout.interfaces.gui import run_gui
 
     assert callable(run_gui)
+
+
+def test_run_search_tolerates_legacy_service_signature(monkeypatch: pytest.MonkeyPatch) -> None:
+    from community_scout.interfaces.gui import _run_search
+    from community_scout.service import ScoutService, SearchRequest
+
+    svc = ScoutService()
+    req = SearchRequest(provider="fake", dry_run=True)
+
+    real_search = ScoutService.search
+
+    def legacy_search(self, request, *, enforce_daily_budget=False):
+        return real_search(self, request, allow_force=False, enforce_daily_budget=enforce_daily_budget)
+
+    monkeypatch.setattr(ScoutService, "search", legacy_search)
+
+    report = _run_search(svc, req, allow_force=True, enforce_daily_budget=False)
+    assert report.dry_run

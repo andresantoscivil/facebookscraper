@@ -120,6 +120,21 @@ make build-exe           # output: dist/scout-gui (Linux)
 The UI has tabs for **Search** (estimate, run, sortable grid, CSV export), **History** (reload past
 runs) and **Leaderboard** (best groups across runs).
 
+## Windows (PC) — atualizar e abrir sem baixar ZIP de novo
+
+Na pasta do projeto (onde está o `.env`), no PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\sincronizar-com-github.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\abrir-scout.ps1
+```
+
+A primeira vez, `sincronizar-com-github.ps1` liga a pasta ao GitHub e baixa o código atual (`.env` e
+`data/` ficam). Depois, rode só o sincronizar de novo para atualizar antes de abrir.
+
+Se a porta **8765** estiver ocupada, o app já está aberto — use http://127.0.0.1:8765 ou feche o
+terminal antigo com **Ctrl+C**.
+
 ## Development
 
 ```bash
