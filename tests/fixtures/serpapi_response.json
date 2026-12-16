@@ -1,0 +1,29 @@
+{
+  "search_metadata": {"status": "Success"},
+  "organic_results": [
+    {
+      "position": 1,
+      "title": "Bass Fishing USA | Facebook",
+      "link": "https://www.facebook.com/groups/bassfishingusa/",
+      "snippet": "Public group · 412K members · 80+ posts a day. Largemouth and smallmouth bass anglers across America."
+    },
+    {
+      "position": 2,
+      "title": "Texas Bass Fishing Reports - Facebook",
+      "link": "https://m.facebook.com/groups/123456789012345/permalink/987/",
+      "snippet": "Private group. 23,400 members. Lake reports from Texas."
+    },
+    {
+      "position": 3,
+      "title": "Bass Pro Shops",
+      "link": "https://www.facebook.com/basspro/",
+      "snippet": "Page · Sporting goods store"
+    },
+    {
+      "position": 4,
+      "title": "Bass fishing tips",
+      "link": "https://www.youtube.com/watch?v=abc",
+      "snippet": "Video"
+    }
+  ]
+}

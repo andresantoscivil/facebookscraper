@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "facebook-community-scout": {
+      "command": "/absolute/path/to/repo/.venv/bin/scout",
+      "args": ["mcp"],
+      "env": { "SCOUT_HOME": "/absolute/path/to/repo" }
+    }
+  }
+}

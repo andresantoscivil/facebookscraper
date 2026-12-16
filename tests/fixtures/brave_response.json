@@ -1,0 +1,18 @@
+{
+  "query": {"original": "site:facebook.com/groups woodworking", "more_results_available": false},
+  "web": {
+    "results": [
+      {
+        "title": "Woodworking Projects and Shop Tips | Facebook",
+        "url": "https://www.facebook.com/groups/woodworkingshoptips/",
+        "description": "<strong>Woodworking</strong> projects, shop tools and lathe work. Public group",
+        "extra_snippets": ["520K members", "150 posts a day"]
+      },
+      {
+        "title": "Facebook groups discover",
+        "url": "https://www.facebook.com/groups/discover/",
+        "description": "Discover groups"
+      }
+    ]
+  }
+}

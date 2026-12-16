@@ -1,0 +1,16 @@
+{
+  "success": true,
+  "credits_remaining": 99,
+  "credits_charged": 1,
+  "id": "366190054572553",
+  "url": "https://www.facebook.com/groups/366190054572553",
+  "name": "Bass Fishing USA",
+  "description": "Largemouth and smallmouth bass anglers across America.",
+  "privacy": {"label": "Public", "description": "Anyone can see who's in the group and what they post."},
+  "visibility": {"label": "Visible", "description": "Anyone can find this group."},
+  "categories": [{"id": "1", "name": "Outdoors"}],
+  "created_at": "2012-10-14T15:45:03.000Z",
+  "member_count": 412386,
+  "member_count_text": "412,386 total members",
+  "activity": {"posts_last_day": 90, "posts_last_month": 2550, "new_members_text": "1,203 new members in the last week"}
+}

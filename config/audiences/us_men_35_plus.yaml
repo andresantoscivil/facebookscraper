@@ -1,0 +1,115 @@
+# Audience profile: US men aged 35+.
+# Facebook does not expose member age, gender or country, so audience fit is inferred from
+# niche topics, US location signals and wording in the group name/description.
+
+id: us_men_35_plus
+name: US men 35+
+description: >
+  Public Facebook groups whose topics, wording and location signals indicate a membership
+  that skews toward men in the United States aged 35 and over.
+target:
+  country: US
+  gender: male
+  min_age: 35
+
+# Each niche produces search terms. `match` terms are looked up in the group name and
+# description to measure niche fit. `weight` (0-1) says how strongly the niche skews to the
+# audience.
+niches:
+  - name: fishing
+    weight: 0.9
+    search: ["bass fishing", "fly fishing", "saltwater fishing", "catfish fishing"]
+    match: ["fishing", "fisherman", "anglers", "angling", "bass", "trout", "catfish", "walleye", "crappie"]
+  - name: hunting
+    weight: 0.95
+    search: ["deer hunting", "duck hunting", "turkey hunting", "elk hunting"]
+    match: ["hunting", "hunters", "deer", "whitetail", "duck", "turkey", "elk", "bowhunting", "archery"]
+  - name: bbq_grilling
+    weight: 0.8
+    search: ["bbq smoking", "pellet grill", "smoked meat", "traeger owners"]
+    match: ["bbq", "barbecue", "smoker", "smoking meat", "grill", "brisket", "traeger", "pitmaster"]
+  - name: trucks
+    weight: 0.85
+    search: ["ford f150 owners", "chevy silverado owners", "ram truck owners", "toyota tacoma owners"]
+    match: ["truck", "f150", "f-150", "silverado", "ram 1500", "tacoma", "diesel", "4x4", "off road"]
+  - name: classic_cars
+    weight: 0.9
+    search: ["classic cars", "muscle cars", "hot rods", "classic chevy trucks"]
+    match: ["classic car", "muscle car", "hot rod", "vintage car", "mopar", "corvette", "mustang", "camaro"]
+  - name: motorcycles
+    weight: 0.85
+    search: ["harley davidson riders", "motorcycle riders", "goldwing riders"]
+    match: ["harley", "motorcycle", "biker", "riders", "goldwing", "indian motorcycle"]
+  - name: golf
+    weight: 0.8
+    search: ["golf swing tips", "golfers", "golf equipment"]
+    match: ["golf", "golfers", "golfing", "tee time", "putting"]
+  - name: woodworking
+    weight: 0.85
+    search: ["woodworking", "woodworking projects", "wood turning", "cnc woodworking"]
+    match: ["woodworking", "woodworker", "wood turning", "woodturning", "lathe", "carpentry", "cnc"]
+  - name: veterans_military
+    weight: 0.9
+    search: ["us army veterans", "marine corps veterans", "navy veterans", "vietnam veterans"]
+    match: ["veteran", "veterans", "army", "marines", "marine corps", "usmc", "navy", "air force", "military", "vfw"]
+  - name: firearms
+    weight: 0.9
+    search: ["gun collectors", "reloading ammo", "concealed carry", "long range shooting"]
+    match: ["gun", "guns", "firearm", "rifle", "pistol", "reloading", "ammo", "concealed carry", "2a"]
+  - name: home_improvement
+    weight: 0.6
+    search: ["home improvement diy", "home repair", "tool collectors"]
+    match: ["diy", "home improvement", "renovation", "tools", "handyman", "contractor"]
+  - name: homesteading
+    weight: 0.7
+    search: ["homesteading", "off grid living", "backyard chickens"]
+    match: ["homestead", "homesteading", "off grid", "off-grid", "farm", "tractor", "chickens"]
+  - name: fantasy_sports
+    weight: 0.75
+    search: ["fantasy football", "college football fans", "nfl fans"]
+    match: ["fantasy football", "nfl", "college football", "sports betting", "football fans"]
+  - name: outdoors_camping
+    weight: 0.6
+    search: ["overlanding", "camping gear", "backpacking"]
+    match: ["overland", "overlanding", "camping", "backpacking", "outdoors", "bushcraft"]
+  - name: boating
+    weight: 0.8
+    search: ["boat owners", "pontoon boats", "bass boats"]
+    match: ["boat", "boating", "pontoon", "bass boat", "marine engine"]
+  - name: investing_retirement
+    weight: 0.6
+    search: ["retirement planning", "dividend investing", "real estate investors"]
+    match: ["retirement", "retire", "dividend", "investing", "investors", "401k"]
+  - name: dads_parenting
+    weight: 0.8
+    search: ["dads group", "fathers support group"]
+    match: ["dads", "fathers", "fatherhood", "dad life"]
+
+# Optional locations appended to every search term ("bass fishing Texas").
+# Every location multiplies the number of searches, so keep this short or empty.
+locations: []
+
+# Words that suggest the audience (male, 35+). Each match adds to the audience score.
+audience_signals:
+  positive: ["men", "guys", "dads", "fathers", "brotherhood", "gentlemen", "veterans", "retired", "over 40", "over 50", "old school", "grandpa", "boomers", "gen x"]
+  negative: ["women", "ladies", "moms", "mothers", "girls", "sisterhood", "teens", "students", "college students", "gen z", "mamas"]
+
+# Location signals.
+us_signals: ["usa", "united states", "america", "american", "u.s."]
+foreign_signals: ["uk", "united kingdom", "england", "australia", "canada", "canadian", "india", "pakistan", "philippines", "nigeria", "south africa", "new zealand", "ireland", "malaysia", "kenya"]
+
+# Groups whose name/description contain these are penalized (marketplaces, spam, jobs).
+penalty_terms: ["buy sell", "buy and sell", "for sale", "swap", "classifieds", "jobs", "giveaway", "crypto signals"]
+
+# Weights for the final 0-100 score. They are normalized, so only the ratios matter.
+scoring:
+  weights:
+    popularity: 0.30
+    activity: 0.15
+    niche_fit: 0.25
+    us_fit: 0.15
+    audience_fit: 0.10
+    openness: 0.05
+  unknown_activity: 0.3
+  penalty_per_term: 15
+  penalty_per_negative_signal: 10   # each negative audience signal also subtracts this
