@@ -128,8 +128,8 @@ GitHub, instala dependências e abre o app no navegador.
 Se a pasta em Downloads estiver bagunçada (ZIP + Git), o script clona uma cópia limpa em
 `%USERPROFILE%\facebookscraper`, copia `.env` e `data\` para lá e segue dali.
 
-Se a porta **8765** estiver ocupada, o app já está aberto — use http://127.0.0.1:8765 ou feche o
-terminal antigo com **Ctrl+C**.
+No Windows, o **Cursor** costuma usar a porta **8765** — o app local abre em **http://127.0.0.1:8767**
+(padrão do `RODAR-SCOUT.bat`). Se a porta estiver ocupada, feche o terminal antigo com **Ctrl+C**.
 
 ## Development
 

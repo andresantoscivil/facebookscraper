@@ -8,5 +8,5 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\abrir-scout.ps1" -Browser
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\abrir-scout.ps1" -Browser -Port 8767
 exit /b 0
