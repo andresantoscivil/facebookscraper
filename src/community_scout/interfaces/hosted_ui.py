@@ -21,6 +21,12 @@ from community_scout.service import ScoutService, SearchRequest
 logger = logging.getLogger(__name__)
 
 _ALLOWED_PROVIDERS = frozenset({"fake", "apify", "serpapi", "brave"})
+_PROVIDER_LABELS: tuple[tuple[str, str], ...] = (
+    ("fake", "fake (sample, free)"),
+    ("apify", "apify (live groups)"),
+    ("serpapi", "serpapi"),
+    ("brave", "brave"),
+)
 
 _STYLE = """
 body{font-family:system-ui;background:#0f1419;color:#e2e8f0;margin:0;padding:1rem}
@@ -38,8 +44,11 @@ a{color:#60a5fa}
 .error{color:#f87171}
 .ok{color:#4ade80}
 .muted{color:#94a3b8;font-size:.875rem}
+.warn{color:#fbbf24;font-size:.875rem}
 .row{display:flex;flex-wrap:wrap;gap:1rem}
 .row>*{flex:1;min-width:12rem}
+a.ext{word-break:break-all}
+.meta{font-size:.875rem;margin:.25rem 0}
 """
 
 
@@ -48,26 +57,71 @@ def _service() -> ScoutService:
     return ScoutService()
 
 
+def _default_form_provider(app_provider: str) -> str:
+    if app_provider in _ALLOWED_PROVIDERS:
+        return app_provider
+    return "fake"
+
+
+def _provider_select_options(selected: str) -> str:
+    return "".join(
+        f'<option value="{html.escape(value)}"'
+        f"{' selected' if value == selected else ''}>{html.escape(label)}</option>"
+        for value, label in _PROVIDER_LABELS
+    )
+
+
+def _provider_configured(svc: ScoutService, name: str) -> bool:
+    for row in svc.providers():
+        if row.get("name") == name and row.get("role") == "discovery":
+            return bool(row.get("configured"))
+    return False
+
+
 def _group_link_html(community_url: str, *, name: str, group_key: str, provider: str) -> str:
     if provider == "fake" or group_key.startswith("sample-"):
         search = f"https://www.facebook.com/search/groups/?q={quote(name)}"
         return (
             '<span class="muted">sample</span> '
-            f'<a href="{html.escape(search)}" target="_blank" rel="noopener">Search Facebook</a>'
+            f'<a href="{html.escape(search)}" target="_blank" rel="noopener noreferrer">'
+            f"Search Facebook</a>"
         )
-    return f'<a href="{html.escape(community_url)}" target="_blank" rel="noopener">Open group</a>'
+    url = html.escape(community_url)
+    return f'<a class="ext" href="{url}" target="_blank" rel="noopener noreferrer">{url}</a>'
 
 
-def _results_intro(provider: str) -> str:
+def _results_intro(provider: str, *, sample_names: bool) -> str:
     if provider == "fake":
         return (
-            '<p class="muted">Sample run: rankings are for testing. URLs are placeholders — '
-            "use <b>Search Facebook</b> on each row, or switch provider to <b>apify</b> "
-            "for real group links.</p>"
+            '<p class="warn">This run used <b>fake</b> (demo data). Names like '
+            "&quot;Bass Fishing USA&quot; are samples — not live Apify results.</p>"
+            '<p class="muted">Use <b>Search Facebook</b> per row, or submit the form with '
+            "<b>apify</b> selected for real group URLs.</p>"
+        )
+    if sample_names:
+        return (
+            '<p class="warn">Results look like sample data but the run was labeled '
+            f"<b>{html.escape(provider)}</b>. Check APIFY_TOKEN and run warnings below.</p>"
         )
     return (
-        '<p class="muted">Links go to Facebook. Private groups may require login; '
-        "some URLs only work when you are signed in to Facebook.</p>"
+        '<p class="muted">Open links in your browser (Facebook login may be required). '
+        "Private groups often show a join/login page instead of the feed.</p>"
+    )
+
+
+def _run_meta(report: object) -> str:
+    from community_scout.models import RunReport
+
+    assert isinstance(report, RunReport)
+    warn_html = ""
+    if report.errors:
+        items = "".join(f"<li>{html.escape(e)}</li>" for e in report.errors[:10])
+        warn_html = f'<ul class="warn">{items}</ul>'
+    enricher = report.enricher or "none"
+    return (
+        f'<p class="meta">Discovery: <b>{html.escape(report.provider)}</b>'
+        f" · enricher: <b>{html.escape(enricher)}</b>"
+        f" · {report.candidates} candidates → {report.kept} ranked</p>{warn_html}"
     )
 
 
@@ -105,20 +159,28 @@ def mount_hosted_ui(app: FastAPI) -> None:
             f"{' selected' if a == default_audience else ''}>{html.escape(a)}</option>"
             for a in audiences
         )
-        configured = svc.settings.app.provider
+        form_provider = _default_form_provider(svc.settings.app.provider)
+        apify_ok = _provider_configured(svc, "apify")
+        key_note = (
+            '<span class="ok">APIFY_TOKEN is set.</span>'
+            if apify_ok
+            else (
+                '<span class="warn">APIFY_TOKEN missing — Apify runs will fail until you add '
+                "it in App Secrets.</span>"
+            )
+        )
         body = f"""
 <div class="card">
-<p class="ok">Signed in via Grok Build. Start with <b>fake</b> (sample data, fast).
-Your App Secret default provider is <b>{html.escape(configured)}</b> when you select it below.</p>
+<p class="ok">Signed in via Grok Build.</p>
+<p class="muted">The <b>Provider</b> dropdown is what runs each search. App Secret
+<code>SCOUT_PROVIDER</code> only pre-selects that dropdown (now:
+<b>{html.escape(form_provider)}</b>). {key_note}</p>
 <form method="post" action="/run-search">
 <div class="row">
 <div><label>Audience</label><select name="audience">{aud_opts}</select></div>
 <div><label>Provider</label>
 <select name="provider">
-<option value="fake" selected>fake (sample)</option>
-<option value="apify">apify</option>
-<option value="serpapi">serpapi</option>
-<option value="brave">brave</option>
+{_provider_select_options(form_provider)}
 </select></div>
 </div>
 <label>Niche (optional)</label>
@@ -198,9 +260,13 @@ Your App Secret default provider is <b>{html.escape(configured)}</b> when you se
                     f"<td>{link}</td></tr>"
                 )
             rows = "".join(row_parts)
+            sample_names = any(
+                item.community.key.startswith("sample-") for item in report.results[:5]
+            )
             body = f"""<div class="card"><h2>Results</h2>
-{_results_intro(report.provider)}
-<p>Run <code>{html.escape(report.run_id)}</code> — kept {report.kept} of {report.candidates}.</p>
+{_run_meta(report)}
+{_results_intro(report.provider, sample_names=sample_names)}
+<p>Run <code>{html.escape(report.run_id)}</code></p>
 <table><thead><tr><th>#</th><th>Score</th><th>Group</th><th>Members</th><th>Link</th></tr></thead>
 <tbody>{rows}</tbody></table>
 <p><a href="/">← New search</a></p></div>"""

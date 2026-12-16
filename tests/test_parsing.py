@@ -51,6 +51,14 @@ def test_parse_posts_per_day(text: str, expected: float | None) -> None:
             "https://m.facebook.com/groups/123456/permalink/987/?ref=share",
             ("123456", "https://www.facebook.com/groups/123456/"),
         ),
+        (
+            "https://fb.com/groups/MyGroupName/",
+            ("mygroupname", "https://www.facebook.com/groups/MyGroupName/"),
+        ),
+        (
+            "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.facebook.com%2Fgroups%2Fx%2F",
+            ("x", "https://www.facebook.com/groups/x/"),
+        ),
         ("https://www.facebook.com/groups/discover/", None),
         ("https://www.facebook.com/basspro/", None),
         ("https://example.com/groups/abc", None),

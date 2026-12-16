@@ -139,13 +139,20 @@ class ApifyProvider:
         return result
 
     def to_community(self, item: dict[str, Any]) -> Community | None:
-        url = item.get("groupUrl") or item.get("url") or item.get("link") or ""
-        parsed = parse_group_url(str(url))
+        vanity = str(item.get("vanity") or "").strip()
         group_id = str(item.get("groupId") or item.get("id") or "").strip() or None
-        if not parsed and not group_id:
+        url = str(item.get("groupUrl") or item.get("url") or item.get("link") or "").strip()
+        if not url and vanity:
+            url = f"https://www.facebook.com/groups/{vanity}/"
+        if not url and group_id:
+            url = f"https://www.facebook.com/groups/{group_id}/"
+        parsed = parse_group_url(url) if url else None
+        if not parsed and not group_id and not vanity:
             return None
-        key = str(item.get("vanity") or (parsed[0] if parsed else group_id)).lower()
-        canonical = parsed[1] if parsed else f"https://www.facebook.com/groups/{group_id}/"
+        key = (parsed[0] if parsed else (vanity or group_id or "")).lower()
+        canonical = (
+            parsed[1] if parsed else f"https://www.facebook.com/groups/{vanity or group_id}/"
+        )
 
         members = to_int(item.get("memberCount") or item.get("membersCount"))
         if members is None:

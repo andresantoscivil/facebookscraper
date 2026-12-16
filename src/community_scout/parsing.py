@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from community_scout.models import Privacy
 
@@ -21,11 +21,26 @@ _POSTS = re.compile(
 )
 
 
+def _is_facebook_host(host: str) -> bool:
+    if not host:
+        return False
+    if host in {"facebook.com", "fb.com"} or host.endswith(".facebook.com"):
+        return True
+    return host.endswith(".fb.com") or host == "m.facebook.com"
+
+
 def parse_group_url(url: str) -> tuple[str, str] | None:
     """Return (key, canonical_url) for a facebook.com group link, or None for other links."""
-    parsed = urlparse(url.strip())
+    raw = url.strip()
+    if not raw:
+        return None
+    parsed = urlparse(raw)
     host = (parsed.netloc or "").lower()
-    if not (host == "facebook.com" or host.endswith(".facebook.com")):
+    if host.endswith("l.facebook.com") and parsed.path == "/l.php":
+        target = parse_qs(parsed.query).get("u", [None])[0]
+        if target:
+            return parse_group_url(unquote(target))
+    if not _is_facebook_host(host):
         return None
     match = _GROUP_PATH.match(parsed.path)
     if not match:
