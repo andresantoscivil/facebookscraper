@@ -9,7 +9,7 @@ from functools import lru_cache
 from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, Form
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse
 
 from community_scout.cost import (
     BudgetExceededError,
@@ -23,8 +23,9 @@ from community_scout.service import ScoutService, SearchRequest
 logger = logging.getLogger(__name__)
 
 _ALLOWED_PROVIDERS = frozenset({"fake", "apify", "serpapi", "brave"})
-_HOSTED_APIFY_MAX_ITEMS = 60
-_APIFY_PAGE_WAIT_SECONDS = 25
+_HOSTED_APIFY_MAX_ITEMS = 40
+_HOSTED_APIFY_MAX_QUERIES = 10
+_APIFY_POLL_REFRESH_SECONDS = 3
 _PROVIDER_LABELS: tuple[tuple[str, str], ...] = (
     ("fake", "fake (sample, free)"),
     ("apify", "apify (live groups)"),
@@ -163,15 +164,52 @@ def _search_request_from_form(
     max_spend: float,
     dry_run: bool,
 ) -> SearchRequest:
-    max_items = _HOSTED_APIFY_MAX_ITEMS if provider == "apify" and is_grok_hosted() else 150
+    hosted_apify = provider == "apify" and is_grok_hosted()
     return SearchRequest(
         audience=audience or None,
         provider=provider,
         niches=[niche] if niche else None,
         max_spend_usd=max_spend,
-        max_items=max_items,
+        max_items=_HOSTED_APIFY_MAX_ITEMS if hosted_apify else 150,
+        max_queries=_HOSTED_APIFY_MAX_QUERIES if hosted_apify else None,
+        enricher="none" if hosted_apify else None,
         dry_run=dry_run,
     )
+
+
+def _apify_poll_query(
+    *,
+    run: str,
+    sid: str,
+    audience: str,
+    niche: str,
+    max_spend: float,
+) -> str:
+    return urlencode(
+        {
+            "run": run,
+            "sid": sid,
+            "audience": audience,
+            "niche": niche,
+            "max_spend": max_spend,
+            "provider": "apify",
+        }
+    )
+
+
+def _apify_waiting_html(
+    *,
+    status: str,
+    sid: str,
+    run: str,
+    poll_path: str,
+) -> str:
+    return f"""<div class="card"><h2>Apify search in progress</h2>
+<p>Status: <b>{html.escape(status)}</b></p>
+<p class="muted">The hosted app checks Apify every {_APIFY_POLL_REFRESH_SECONDS}s (short requests
+so the page does not freeze). Full runs often take 1-5 minutes.</p>
+<p>Scout run <code>{html.escape(sid)}</code> · Apify run <code>{html.escape(run)}</code></p>
+<p><a href="{html.escape(poll_path)}">Refresh now</a> · <a href="/">Cancel</a></p></div>"""
 
 
 def _page(
@@ -263,7 +301,7 @@ def mount_hosted_ui(app: FastAPI) -> None:
         niche: str = Form(""),
         max_spend: float = Form(5.0),
         dry_run: str | None = Form(None),
-    ) -> HTMLResponse | RedirectResponse:
+    ) -> HTMLResponse:
         if audience and audience not in audiences:
             return _page(
                 '<div class="card error"><p>Unknown audience.</p>'
@@ -303,17 +341,21 @@ def mount_hosted_ui(app: FastAPI) -> None:
                     req,
                     enforce_daily_budget=True,
                 )
-                query = urlencode(
-                    {
-                        "run": started.apify_run_id,
-                        "sid": started.scout_run_id,
-                        "audience": audience,
-                        "niche": niche,
-                        "max_spend": max_spend,
-                        "provider": provider,
-                    }
+                poll_q = _apify_poll_query(
+                    run=started.apify_run_id,
+                    sid=started.scout_run_id,
+                    audience=audience,
+                    niche=niche,
+                    max_spend=max_spend,
                 )
-                return RedirectResponse(f"/run-search/apify?{query}", status_code=303)
+                poll_path = f"/run-search/apify?{poll_q}"
+                body = _apify_waiting_html(
+                    status=started.apify_status,
+                    sid=started.scout_run_id,
+                    run=started.apify_run_id,
+                    poll_path=poll_path,
+                )
+                return _page(body, refresh_seconds=_APIFY_POLL_REFRESH_SECONDS)
             report = await asyncio.to_thread(
                 svc.search,
                 req,
@@ -370,16 +412,28 @@ def mount_hosted_ui(app: FastAPI) -> None:
                 run,
                 req,
                 scout_run_id=sid,
-                wait_seconds=_APIFY_PAGE_WAIT_SECONDS,
+                wait_seconds=0,
             )
             if report is None:
-                body = f"""<div class="card"><h2>Apify search in progress</h2>
-<p>Status: <b>{html.escape(status)}</b></p>
-<p class="muted">Apify actors often need 1-5 minutes. This page reloads every 5 seconds
-until results are ready (each reload waits up to {_APIFY_PAGE_WAIT_SECONDS}s on Apify).</p>
-<p>Scout run <code>{html.escape(sid)}</code> · Apify run <code>{html.escape(run)}</code></p>
-<p><a href="/">Cancel and start over</a></p></div>"""
-                return _page(body, refresh_seconds=5, title="Apify search…")
+                poll_q = _apify_poll_query(
+                    run=run,
+                    sid=sid,
+                    audience=audience,
+                    niche=niche,
+                    max_spend=max_spend,
+                )
+                poll_path = f"/run-search/apify?{poll_q}"
+                body = _apify_waiting_html(
+                    status=status,
+                    sid=sid,
+                    run=run,
+                    poll_path=poll_path,
+                )
+                return _page(
+                    body,
+                    refresh_seconds=_APIFY_POLL_REFRESH_SECONDS,
+                    title="Apify search",
+                )
             return _page(_render_results_body(report))
         except (
             BudgetExceededError,

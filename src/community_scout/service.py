@@ -175,7 +175,7 @@ class ScoutService:
         request: SearchRequest,
         *,
         scout_run_id: str,
-        wait_seconds: int = 25,
+        wait_seconds: int = 0,
     ) -> tuple[str, RunReport | None]:
         pipeline, queries, max_items = self._pipeline(request)
         capped_items = self._capped_items(request, max_items)
