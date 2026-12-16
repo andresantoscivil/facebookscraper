@@ -6,6 +6,7 @@ Install the GUI extra: `pip install -e ".[gui]"`, then run `scout ui` or `scout-
 from __future__ import annotations
 
 import asyncio
+import inspect
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -62,19 +63,17 @@ def _run_search(
     allow_force: bool,
     enforce_daily_budget: bool,
 ) -> RunReport:
-    """Call ScoutService.search; tolerate older installs without ``allow_force``."""
-    try:
-        return service.search(
-            req,
-            allow_force=allow_force,
-            enforce_daily_budget=enforce_daily_budget,
-        )
-    except TypeError as exc:
-        if "allow_force" not in str(exc):
-            raise
-        if allow_force and not req.force:
-            req = req.model_copy(update={"force": True})
-        return service.search(req, enforce_daily_budget=enforce_daily_budget)
+    """Call ``ScoutService.search``, dropping kwargs the installed package lacks."""
+    params = inspect.signature(service.search).parameters
+    kwargs: dict[str, bool] = {}
+    if allow_force and "allow_force" in params:
+        kwargs["allow_force"] = True
+    if enforce_daily_budget and "enforce_daily_budget" in params:
+        kwargs["enforce_daily_budget"] = True
+    call_req = req
+    if allow_force and "allow_force" not in params and not req.force:
+        call_req = req.model_copy(update={"force": True})
+    return service.search(call_req, **kwargs)
 
 
 def _build_request(

@@ -55,3 +55,20 @@ def test_run_search_tolerates_legacy_service_signature(monkeypatch: pytest.Monke
 
     report = _run_search(svc, req, allow_force=True, enforce_daily_budget=False)
     assert report.dry_run
+
+
+def test_run_search_tolerates_oldest_service_signature(monkeypatch: pytest.MonkeyPatch) -> None:
+    from community_scout.interfaces.gui import _run_search
+    from community_scout.models import RunReport
+    from community_scout.service import ScoutService, SearchRequest
+
+    svc = ScoutService()
+    req = SearchRequest(provider="fake", dry_run=True, force=False)
+
+    def bare_search(self, request: SearchRequest) -> RunReport:
+        return ScoutService.search(self, request, allow_force=False, enforce_daily_budget=False)
+
+    monkeypatch.setattr(ScoutService, "search", bare_search)
+
+    report = _run_search(svc, req, allow_force=True, enforce_daily_budget=True)
+    assert report.dry_run
