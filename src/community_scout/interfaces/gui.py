@@ -55,6 +55,28 @@ def _niche_options() -> list[str]:
     return [n.name for n in STATE.service.audience().niches]
 
 
+def _run_search(
+    service: ScoutService,
+    req: SearchRequest,
+    *,
+    allow_force: bool,
+    enforce_daily_budget: bool,
+) -> RunReport:
+    """Call ScoutService.search; tolerate older installs without ``allow_force``."""
+    try:
+        return service.search(
+            req,
+            allow_force=allow_force,
+            enforce_daily_budget=enforce_daily_budget,
+        )
+    except TypeError as exc:
+        if "allow_force" not in str(exc):
+            raise
+        if allow_force and not req.force:
+            req = req.model_copy(update={"force": True})
+        return service.search(req, enforce_daily_budget=enforce_daily_budget)
+
+
 def _build_request(
     audience: str,
     provider: str,
@@ -183,7 +205,8 @@ def _build_dashboard(*, hosted: bool) -> None:
                 return
             allow_force = (not hosted) and force_budget.value
             report = await asyncio.to_thread(
-                STATE.service.search,
+                _run_search,
+                STATE.service,
                 req,
                 allow_force=allow_force,
                 enforce_daily_budget=hosted,
