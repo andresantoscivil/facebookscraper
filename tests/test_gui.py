@@ -5,6 +5,22 @@ import pytest
 pytest.importorskip("nicegui")
 
 
+def test_resolve_search_topics_custom_only() -> None:
+    from community_scout.interfaces.gui import _resolve_search_topics
+
+    niches, extra = _resolve_search_topics([], "pickleball\nfishing", {"fishing", "golf"})
+    assert niches == []
+    assert extra == ["pickleball", "fishing"]
+
+
+def test_resolve_search_topics_typed_niche_becomes_extra() -> None:
+    from community_scout.interfaces.gui import _resolve_search_topics
+
+    niches, extra = _resolve_search_topics(["my hobby", "fishing"], "", {"fishing"})
+    assert niches == ["fishing"]
+    assert extra == ["my hobby"]
+
+
 def test_gui_helpers_build_request() -> None:
     from community_scout.interfaces.gui import (
         STATE,

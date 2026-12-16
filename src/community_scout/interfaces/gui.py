@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +24,27 @@ from community_scout.service import ScoutService, SearchRequest
 from community_scout.storage.exporters import export_flat_rows, export_results, flatten
 
 ALL_SAVED_GRID_LIMIT = 20_000
+
+HINT_AUDIENCE = (
+    "Perfil pronto define como os grupos são pontuados (idade, gênero, palavras boas/ruins). "
+    "Escolha na lista ou digite o id do arquivo em config/audiences. "
+    "Para buscar assuntos livres, use “Seus termos” abaixo."
+)
+HINT_NICHES = (
+    "Atalhos da lista: cada nicho gera várias buscas automaticamente. "
+    "Selecione vários, digite um novo e Enter para adicionar, ou deixe vazio "
+    "(todos os nichos do perfil, ou só seus termos se preencheu o campo de texto)."
+)
+HINT_EXTRA_TERMS = (
+    "Um termo por linha (também aceita vírgula). "
+    "Ex.: pickleball miami | grupo reforma casa | fishing charter texas. "
+    "A Apify/Google buscam exatamente isso — não fique preso aos nichos da lista."
+)
+HINT_LOCATIONS = (
+    "Opcional: uma região por linha (cidade, estado ou país). "
+    "Cada termo de busca é combinado com cada região. "
+    "Vazio = usa as regiões padrão do perfil de audiência."
+)
 
 
 class GuiState:
@@ -98,6 +120,44 @@ def _run_search(
     return service.search(call_req, **kwargs)
 
 
+def _parse_line_terms(raw: str | None, *, limit: int = 200) -> list[str]:
+    if not raw or not raw.strip():
+        return []
+    terms: list[str] = []
+    seen: set[str] = set()
+    for part in re.split(r"[\n,;]+", raw):
+        term = part.strip()
+        if not term:
+            continue
+        key = term.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        terms.append(term[:200])
+        if len(terms) >= limit:
+            break
+    return terms
+
+
+def _resolve_search_topics(
+    niche_values: list[str] | None,
+    extra_terms_text: str,
+    known_niches: set[str],
+) -> tuple[list[str] | None, list[str] | None]:
+    selected = list(niche_values or [])
+    from_list = [n for n in selected if n in known_niches]
+    typed_extra = [n for n in selected if n not in known_niches]
+    merged_extra = _parse_line_terms(extra_terms_text) + typed_extra
+    if from_list:
+        niches: list[str] | None = from_list
+    elif merged_extra:
+        niches = []
+    else:
+        niches = None
+    extra: list[str] | None = merged_extra or None
+    return niches, extra
+
+
 def _build_request(
     audience: str,
     provider: str,
@@ -105,11 +165,18 @@ def _build_request(
     max_items: int,
     max_spend: float,
     max_queries: int | None,
-    niches: list[str],
+    niche_values: list[str],
     dry_run: bool,
     force: bool,
+    *,
+    extra_terms_text: str = "",
+    locations_text: str = "",
+    known_niches: set[str] | None = None,
 ) -> SearchRequest:
     enricher_val = None if enricher == "none" else enricher
+    known = known_niches if known_niches is not None else set(_niche_options())
+    niches, extra_terms = _resolve_search_topics(niche_values, extra_terms_text, known)
+    locations = _parse_line_terms(locations_text) or None
     return SearchRequest(
         audience=audience or None,
         provider=provider,
@@ -117,10 +184,20 @@ def _build_request(
         max_items=max_items,
         max_spend_usd=max_spend,
         max_queries=max_queries or None,
-        niches=niches or None,
+        niches=niches,
+        locations=locations,
+        extra_terms=extra_terms,
         dry_run=dry_run,
         force=force,
     )
+
+
+def _label_with_hint(text: str, hint: str) -> None:
+    from nicegui import ui
+
+    with ui.row().classes("items-center gap-1 w-full"):
+        ui.label(text).classes("text-sm font-medium")
+        ui.icon("help_outline", size="xs").classes("cursor-help text-gray-400").tooltip(hint)
 
 
 def _estimate_html(est: CostEstimate) -> str:
@@ -184,20 +261,28 @@ def _build_dashboard(*, hosted: bool) -> None:
         grid.options["rowData"] = rows
         grid.update()
 
+    known_niche_names = set(_niche_options())
+
+    def _request_from_form(*, force: bool) -> SearchRequest:
+        return _build_request(
+            audience_select.value,
+            provider_select.value,
+            enricher_select.value,
+            int(max_items.value),
+            float(max_spend.value),
+            int(max_queries.value) if max_queries.value else None,
+            list(niche_select.value or []),
+            dry_run.value,
+            force,
+            extra_terms_text=extra_terms_input.value or "",
+            locations_text=locations_input.value or "",
+            known_niches=known_niche_names,
+        )
+
     async def do_estimate() -> None:
         estimate_card.clear()
         try:
-            req = _build_request(
-                audience_select.value,
-                provider_select.value,
-                enricher_select.value,
-                int(max_items.value),
-                float(max_spend.value),
-                int(max_queries.value) if max_queries.value else None,
-                list(niche_select.value or []),
-                dry_run.value,
-                False,
-            )
+            req = _request_from_form(force=False)
             est = await asyncio.to_thread(STATE.service.estimate, req)
             STATE.last_estimate = est
             with estimate_card:
@@ -211,17 +296,7 @@ def _build_dashboard(*, hosted: bool) -> None:
         if apify_run:
             status_line.set_text("In progress — Apify search running…")
         try:
-            req = _build_request(
-                audience_select.value,
-                provider_select.value,
-                enricher_select.value,
-                int(max_items.value),
-                float(max_spend.value),
-                int(max_queries.value) if max_queries.value else None,
-                list(niche_select.value or []),
-                dry_run.value,
-                force_budget.value,
-            )
+            req = _request_from_form(force=force_budget.value)
             if req.dry_run:
                 est = await asyncio.to_thread(STATE.service.estimate, req)
                 STATE.last_estimate = est
@@ -347,10 +422,11 @@ def _build_dashboard(*, hosted: bool) -> None:
                         default_aud: str | None = STATE.service.settings.app.default_audience
                         if default_aud not in auds:
                             default_aud = auds[0] if auds else None
+                        _label_with_hint("Audience", HINT_AUDIENCE)
                         audience_select = ui.select(
                             auds,
                             value=default_aud,
-                            label="Audience",
+                            with_input=True,
                         ).classes("w-full")
                         provider_select = ui.select(
                             DISCOVERY,
@@ -381,11 +457,34 @@ def _build_dashboard(*, hosted: bool) -> None:
                             value=STATE.service.settings.app.enricher or "none",
                             label="Enricher",
                         ).classes("w-full")
+                        _label_with_hint("Interesses (lista pronta)", HINT_NICHES)
                         niche_select = ui.select(
                             _niche_options(),
                             multiple=True,
-                            label="Niches (empty = all)",
+                            with_input=True,
+                            new_value_mode="add",
                         ).classes("w-full")
+                        _label_with_hint("Seus termos de busca", HINT_EXTRA_TERMS)
+                        extra_terms_input = (
+                            ui.textarea(
+                                placeholder=(
+                                    "Um termo por linha, ex.:\n"
+                                    "pickleball florida\n"
+                                    "grupo pesca esportiva\n"
+                                    "home gym men over 40"
+                                )
+                            )
+                            .props("rows=4")
+                            .classes("w-full")
+                        )
+                        _label_with_hint("Regiões (opcional)", HINT_LOCATIONS)
+                        locations_input = (
+                            ui.textarea(
+                                placeholder=("Uma por linha, ex.:\nFlorida\nTexas\nUnited States")
+                            )
+                            .props("rows=3")
+                            .classes("w-full")
+                        )
                         max_items = ui.number(
                             "Max candidate groups",
                             value=STATE.service.settings.app.pipeline.max_items,
