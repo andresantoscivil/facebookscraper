@@ -6,6 +6,7 @@ Install the GUI extra: `pip install -e ".[gui]"`, then run `scout ui` or `scout-
 from __future__ import annotations
 
 import asyncio
+import html
 import inspect
 import re
 import sys
@@ -21,7 +22,7 @@ from community_scout.cost import BudgetExceededError
 from community_scout.models import CostEstimate, RunReport
 from community_scout.providers.base import ProviderError
 from community_scout.service import ScoutService, SearchRequest
-from community_scout.storage.exporters import export_flat_rows, export_results, flatten
+from community_scout.storage.exporters import export_flat_rows, flatten
 
 ALL_SAVED_GRID_LIMIT = 20_000
 
@@ -44,6 +45,18 @@ HINT_LOCATIONS = (
     "Opcional: uma região por linha (cidade, estado ou país). "
     "Cada termo de busca é combinado com cada região. "
     "Vazio = usa as regiões padrão do perfil de audiência."
+)
+HINT_MIN_SCORE = (
+    "Nota mínima (0-100) para manter na lista. Padrão 35. "
+    "Temas novos (namoro, nicho custom): tente 20 para ver mais grupos."
+)
+HINT_MIN_MEMBERS = (
+    "Ignora grupos com contagem conhecida abaixo disso. Padrão 1000. "
+    "Comunidades pequenas de nicho: tente 200-500."
+)
+HINT_INCLUDE_NON_US = (
+    "Marcado = não remove grupos só por sinais de fora dos EUA. "
+    "Desmarcado = mantém foco EUA (recomendado para homens americanos)."
 )
 
 
@@ -172,6 +185,9 @@ def _build_request(
     extra_terms_text: str = "",
     locations_text: str = "",
     known_niches: set[str] | None = None,
+    min_score: float | None = None,
+    min_members: int | None = None,
+    drop_foreign: bool | None = None,
 ) -> SearchRequest:
     enricher_val = None if enricher == "none" else enricher
     known = known_niches if known_niches is not None else set(_niche_options())
@@ -187,6 +203,9 @@ def _build_request(
         niches=niches,
         locations=locations,
         extra_terms=extra_terms,
+        min_score=min_score,
+        min_members=min_members,
+        drop_foreign=drop_foreign,
         dry_run=dry_run,
         force=force,
     )
@@ -198,6 +217,37 @@ def _label_with_hint(text: str, hint: str) -> None:
     with ui.row().classes("items-center gap-1 w-full"):
         ui.label(text).classes("text-sm font-medium")
         ui.icon("help_outline", size="xs").classes("cursor-help text-gray-400").tooltip(hint)
+
+
+def _queries_preview_html(queries: list[Any]) -> str:
+    if not queries:
+        return (
+            "<p class='text-sm text-gray-500'>"
+            "Nenhuma query gerada — use termos de busca ou nichos.</p>"
+        )
+    items = "".join(
+        f"<li><code>{html.escape(getattr(q, 'text', str(q)))}</code></li>" for q in queries[:50]
+    )
+    extra = ""
+    if len(queries) > 50:
+        extra = f"<li class='text-gray-500'>+ {len(queries) - 50} mais…</li>"
+    return (
+        f"<p class='text-sm font-medium mt-2'>Queries ({len(queries)}):</p>"
+        f"<ul class='list-disc ml-4 text-sm max-h-48 overflow-y-auto'>{items}{extra}</ul>"
+    )
+
+
+def _dropped_line(dropped: dict[str, int]) -> str:
+    if not dropped or sum(dropped.values()) == 0:
+        return ""
+    parts: list[str] = []
+    if dropped.get("min_score"):
+        parts.append(f"nota baixa {dropped['min_score']}")
+    if dropped.get("min_members"):
+        parts.append(f"poucos membros {dropped['min_members']}")
+    if dropped.get("foreign"):
+        parts.append(f"fora EUA {dropped['foreign']}")
+    return f" Descartados: {', '.join(parts)}." if parts else ""
 
 
 def _estimate_html(est: CostEstimate) -> str:
@@ -238,7 +288,7 @@ def _build_dashboard(*, hosted: bool) -> None:
 
     @ui.refreshable
     def provider_badges() -> None:
-        with ui.row().classes("w-full gap-2 flex-wrap"):
+        with ui.row().classes("w-full gap-2 flex-wrap items-center"):
             for row in STATE.service.providers():
                 if row["role"] != "discovery":
                     continue
@@ -248,6 +298,24 @@ def _build_dashboard(*, hosted: bool) -> None:
                 ui.badge(f"{icon} {row['name']}", color="dark").classes(css + active).tooltip(
                     row["description"]
                 )
+            if STATE.service.settings.secrets.apify_token:
+                try:
+                    from community_scout.providers.apify import ApifyProvider
+                    from community_scout.providers.registry import create_discovery
+
+                    apify = create_discovery("apify", STATE.service.settings, STATE.service.http)
+                    if isinstance(apify, ApifyProvider):
+                        usage = apify.account_usage()
+                        used = usage["used_usd"]
+                        limit = usage["limit_usd"]
+                        label = f"Apify ${used:.2f} / ${limit:.2f} mês"
+                        badge = ui.badge(label, color="dark").classes("provider-ok")
+                        if limit and used >= limit * 0.9:
+                            badge.tooltip(
+                                "Saldo Apify baixo — recarregue billing no console Apify"
+                            )
+                except Exception:
+                    pass
 
     def grid_rows(report: RunReport | None, scope: str) -> list[dict[str, Any]]:
         if scope == "all":
@@ -277,16 +345,41 @@ def _build_dashboard(*, hosted: bool) -> None:
             extra_terms_text=extra_terms_input.value or "",
             locations_text=locations_input.value or "",
             known_niches=known_niche_names,
+            min_score=float(min_score_input.value),
+            min_members=int(min_members_input.value),
+            drop_foreign=not include_non_us.value,
         )
 
     async def do_estimate() -> None:
         estimate_card.clear()
         try:
             req = _request_from_form(force=False)
-            est = await asyncio.to_thread(STATE.service.estimate, req)
+
+            def plan() -> tuple[list[Any], CostEstimate]:
+                return STATE.service.search_plan(req)
+
+            queries, est = await asyncio.to_thread(plan)
             STATE.last_estimate = est
             with estimate_card:
                 ui.html(_estimate_html(est), sanitize=False)
+                ui.html(_queries_preview_html(queries), sanitize=False)
+                if req.provider == "apify" and est.usd_high > 0:
+                    try:
+                        from community_scout.providers.apify import ApifyProvider
+                        from community_scout.providers.registry import create_discovery
+
+                        apify = create_discovery(
+                            "apify", STATE.service.settings, STATE.service.http
+                        )
+                        if isinstance(apify, ApifyProvider):
+                            usage = apify.account_usage()
+                            left = usage["limit_usd"] - usage["used_usd"]
+                            if left < est.usd_high:
+                                ui.label(
+                                    "Apify: saldo pode não cobrir esta busca — recarregue antes."
+                                ).classes("text-amber-400 text-sm mt-2")
+                    except Exception:
+                        pass
         except Exception as exc:
             ui.notify(str(exc), type="negative")
 
@@ -320,13 +413,15 @@ def _build_dashboard(*, hosted: bool) -> None:
             if results_scope.value == "all":
                 status_line.set_text(
                     f"Run {report.run_id}: +{report.kept} groups saved. "
-                    f"List shows {len(grid_rows(report, 'all'))} of {total_saved} unique groups on disk."
+                    f"List: {len(grid_rows(report, 'all'))} of {total_saved} unique on disk."
                 )
             else:
+                drop_msg = _dropped_line(report.dropped)
                 status_line.set_text(
                     f"Run {report.run_id}: {report.kept} kept of {report.candidates} candidates "
-                    f"({report.provider}{' + ' + report.enricher if report.enricher else ''}). "
-                    f'All {total_saved} saved groups: switch list to "All saved groups".'
+                    f"({report.provider}{' + ' + report.enricher if report.enricher else ''})."
+                    f"{drop_msg} "
+                    f'All {total_saved} saved: use "All saved groups" for cumulative list.'
                 )
             for warning in report.errors[:5]:
                 ui.notify(warning, type="warning", multi=True)
@@ -343,9 +438,8 @@ def _build_dashboard(*, hosted: bool) -> None:
 
     def export_csv() -> None:
         rows: list[dict[str, Any]] = list(grid.options.get("rowData") or [])
-        if not rows:
-            if STATE.last_report and STATE.last_report.results:
-                rows = [flatten(item) for item in STATE.last_report.results]
+        if not rows and STATE.last_report and STATE.last_report.results:
+            rows = [flatten(item) for item in STATE.last_report.results]
         if not rows:
             ui.notify("No results to export", type="warning")
             return
@@ -485,6 +579,25 @@ def _build_dashboard(*, hosted: bool) -> None:
                             .props("rows=3")
                             .classes("w-full")
                         )
+                        pipe = STATE.service.settings.app.pipeline
+                        _label_with_hint("Nota mínima", HINT_MIN_SCORE)
+                        min_score_input = ui.number(
+                            value=pipe.min_score,
+                            min=0,
+                            max=100,
+                            step=5,
+                        ).classes("w-full")
+                        _label_with_hint("Mínimo de membros", HINT_MIN_MEMBERS)
+                        min_members_input = ui.number(
+                            value=pipe.min_members,
+                            min=0,
+                            max=1_000_000,
+                            step=50,
+                        ).classes("w-full")
+                        include_non_us = ui.checkbox(
+                            "Incluir grupos sem sinal claro de EUA",
+                            value=not pipe.drop_foreign,
+                        ).tooltip(HINT_INCLUDE_NON_US)
                         max_items = ui.number(
                             "Max candidate groups",
                             value=STATE.service.settings.app.pipeline.max_items,
@@ -540,11 +653,12 @@ def _build_dashboard(*, hosted: bool) -> None:
                     if results_scope.value == "all":
                         n = STATE.service.saved_community_count()
                         status_line.set_text(
-                            f"Showing unique groups from data/scout.db ({n} saved, ranked by score)."
+                            f"All saved groups in scout.db ({n} unique, by score)."
                         )
                     elif STATE.last_report:
                         status_line.set_text(
-                            f"Showing run {STATE.last_report.run_id} only ({STATE.last_report.kept} groups)."
+                            f"Run {STATE.last_report.run_id}: "
+                            f"{STATE.last_report.kept} groups on screen."
                         )
 
                 results_scope.on_value_change(on_scope_change)

@@ -122,3 +122,7 @@ class RunReport(BaseModel):
     finished_at: datetime | None = None
     results: list[ScoredCommunity] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
+    dropped: dict[str, int] = Field(
+        default_factory=dict,
+        description="Groups removed by min_members, min_score, or foreign filters",
+    )

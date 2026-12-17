@@ -131,6 +131,16 @@ Se a pasta em Downloads estiver bagunçada (ZIP + Git), o script clona uma cópi
 No Windows, o **Cursor** costuma usar a porta **8765** — o app local abre em **http://127.0.0.1:8767**
 (padrão do `RODAR-SCOUT.bat`). Se a porta estiver ocupada, feche o terminal antigo com **Ctrl+C**.
 
+### Apify: busca por nicho digitado e recarga
+
+- Deixe **Interesses** vazio e preencha **Seus termos de busca** (ex. namoro, solteiros) — só esses termos
+  vão para o Apify.
+- Use o perfil **Audience** `us_singles_35_plus` para namoro/encontros ou qualquer outro perfil + termos livres.
+- **Estimate** mostra a lista exata de queries antes de gastar.
+- Saldo mensal aparece no selo **Apify $usado / $limite**.
+- Se o saldo acabar: [console.apify.com/billing](https://console.apify.com/billing) → recarregar → rodar de novo.
+  No `.env` você pode subir `SCOUT_MAX_SPEND_USD` e `SCOUT_MAX_ITEMS` para buscas grandes.
+
 ## Development
 
 ```bash

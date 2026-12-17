@@ -133,7 +133,8 @@ def test_scout_home_resolves_paths_from_any_directory(
     names = ScoutService(settings, store=SqliteStore(":memory:")).audiences()
     assert "us_men_35_44" in names
     assert "us_men_east_35_plus" in names
-    assert len(names) >= 6
+    assert "us_singles_35_plus" in names
+    assert len(names) >= 7
 
 
 def test_report_serializes_to_json(service: ScoutService) -> None:

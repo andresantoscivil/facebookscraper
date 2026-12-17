@@ -33,6 +33,26 @@ def test_queries_cross_locations_and_dedupe(profile: AudienceProfile) -> None:
     assert len(texts) == len(set(texts))
 
 
+def test_extra_terms_only_with_empty_niches(profile: AudienceProfile) -> None:
+    queries = build_queries(profile, niches=[], extra_terms=["singles over 40", "divorced men"])
+    assert all(q.niche in {"custom", None} for q in queries)
+    terms = {q.term for q in queries}
+    assert "singles over 40" in terms
+    assert "divorced men" in terms
+    assert not any(q.niche == "fishing" for q in queries)
+
+
+def test_extra_terms_respected_before_limit(profile: AudienceProfile) -> None:
+    queries = build_queries(
+        profile,
+        niches=["fishing"],
+        extra_terms=["custom term"],
+        limit=2,
+    )
+    assert queries[0].term == "custom term"
+    assert len(queries) == 2
+
+
 def test_unknown_niche_raises(profile: AudienceProfile) -> None:
     with pytest.raises(ValueError, match="No niche matches"):
         build_queries(profile, niches=["knitting"])

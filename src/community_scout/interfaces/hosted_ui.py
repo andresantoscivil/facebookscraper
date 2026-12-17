@@ -331,8 +331,10 @@ def _render_results_body(report: RunReport, niche_names: list[str]) -> str:
 
 
 def _niches_from_form(niche: str) -> list[str] | None:
-    if not niche or niche in {"__all__", "__none__"}:
+    if not niche or niche == "__all__":
         return None
+    if niche == "__none__":
+        return []
     return [niche]
 
 

@@ -70,6 +70,8 @@ class Secrets(BaseSettings):
     scout_provider: str | None = None
     scout_enricher: str | None = None
     scout_max_spend_usd: float | None = None
+    scout_daily_max_spend_usd: float | None = None
+    scout_max_items: int | None = None
     scout_db_path: str | None = None
 
 
@@ -146,6 +148,10 @@ def load_settings(
         app.enricher = secrets.scout_enricher
     if secrets.scout_max_spend_usd is not None:
         app.budget.max_spend_usd = secrets.scout_max_spend_usd
+    if secrets.scout_daily_max_spend_usd is not None:
+        app.budget.daily_max_spend_usd = secrets.scout_daily_max_spend_usd
+    if secrets.scout_max_items is not None:
+        app.pipeline.max_items = secrets.scout_max_items
     if secrets.scout_db_path:
         app.db_path = Path(secrets.scout_db_path)
 

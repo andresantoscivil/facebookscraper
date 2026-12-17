@@ -1,0 +1,72 @@
+# US adults 35+ focused on dating, singles communities, and meetups (not hunting/trucks).
+
+id: us_singles_35_plus
+name: US singles 35+
+description: >
+  Public Facebook groups about dating, being single, divorced/widowed support, singles events,
+  and meeting people — US-skewing, adults 35+. Penalizes scams and explicit hookup spam.
+target:
+  country: US
+  gender: male
+  min_age: 35
+
+niches:
+  - name: singles_over_40
+    weight: 0.95
+    search: ["singles over 40", "singles over 50", "single men over 40"]
+    match: ["singles over", "single men", "single ladies", "over 40", "over 50", "single again"]
+  - name: divorced_widowed
+    weight: 0.9
+    search: ["divorced men support", "widowers support group", "divorced dating"]
+    match: ["divorced", "widower", "widow", "separated", "starting over"]
+  - name: dating_advice
+    weight: 0.85
+    search: ["dating after divorce", "dating over 40 men", "relationship advice men"]
+    match: ["dating", "date night", "relationship", "courtship", "meet someone"]
+  - name: singles_events
+    weight: 0.9
+    search: ["singles meetup", "speed dating", "singles events"]
+    match: ["singles meetup", "speed dating", "singles event", "mixer", "meetup"]
+  - name: faith_singles
+    weight: 0.8
+    search: ["christian singles", "catholic singles group"]
+    match: ["christian singles", "catholic singles", "faith based singles"]
+  - name: single_dads
+    weight: 0.85
+    search: ["single dads dating", "single father support"]
+    match: ["single dad", "single father", "custody", "co-parent"]
+
+locations: []
+
+audience_signals:
+  positive: ["singles", "single", "dating", "meet people", "friendship", "companionship", "over 35", "over 40", "mature"]
+  negative: ["teens", "teen", "high school", "college students", "gen z", "under 18", "kids only"]
+
+us_signals: ["usa", "united states", "america", "american", "u.s."]
+foreign_signals: ["uk", "australia", "canada", "india", "philippines", "nigeria"]
+
+penalty_terms:
+  - escort
+  - sugar daddy
+  - sugar baby
+  - onlyfans
+  - hookup
+  - nudes
+  - cam girl
+  - crypto signals
+  - send money
+  - investment guru
+  - buy sell
+  - classifieds
+
+scoring:
+  weights:
+    popularity: 0.28
+    activity: 0.18
+    niche_fit: 0.30
+    us_fit: 0.14
+    audience_fit: 0.05
+    openness: 0.05
+  unknown_activity: 0.35
+  penalty_per_term: 15
+  penalty_per_negative_signal: 8

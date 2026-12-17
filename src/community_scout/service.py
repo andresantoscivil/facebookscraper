@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from community_scout.audience.custom_profile import apply_custom_terms_to_profile
 from community_scout.audience.profile import AudienceProfile, list_audiences, load_audience
 from community_scout.audience.query_builder import build_queries
 from community_scout.config import Settings, load_settings
@@ -38,6 +39,9 @@ class SearchRequest(BaseModel):
     provider: str | None = Field(None, description="Discovery provider override")
     enricher: str | None = Field(None, description="Enricher override ('none' to disable)")
     max_spend_usd: float | None = Field(None, ge=0, description="Budget override for this run")
+    min_score: float | None = Field(None, ge=0, le=100, description="Minimum kept score (0-100)")
+    min_members: int | None = Field(None, ge=0, description="Minimum member count when known")
+    drop_foreign: bool | None = Field(None, description="Drop groups with clear non-US signals")
     dry_run: bool = Field(False, description="Only plan and estimate; no paid calls")
     force: bool = Field(False, description="Run even if the estimate exceeds the budget")
 
@@ -72,6 +76,13 @@ class ScoutService:
     def _pipeline(self, request: SearchRequest) -> tuple[Pipeline, list[Any], int]:
         app = self.settings.app
         profile = self.audience(request.audience)
+        profile_niches_skipped = request.niches is not None and len(request.niches) == 0
+        if request.extra_terms:
+            profile = apply_custom_terms_to_profile(
+                profile,
+                request.extra_terms,
+                profile_niches_skipped=profile_niches_skipped,
+            )
         queries = build_queries(
             profile,
             niches=request.niches,
@@ -85,12 +96,26 @@ class ScoutService:
             self.settings,
             self.http,
         )
-        pipeline = Pipeline(profile, discovery, enricher, app.pipeline)
+        pipeline = Pipeline(
+            profile,
+            discovery,
+            enricher,
+            app.pipeline,
+            filter_overrides={
+                "min_score": request.min_score,
+                "min_members": request.min_members,
+                "drop_foreign": request.drop_foreign,
+            },
+        )
         return pipeline, queries, request.max_items or app.pipeline.max_items
 
     def estimate(self, request: SearchRequest) -> CostEstimate:
         pipeline, queries, max_items = self._pipeline(request)
         return pipeline.estimate(queries, max_items)
+
+    def search_plan(self, request: SearchRequest) -> tuple[list[Any], CostEstimate]:
+        pipeline, queries, max_items = self._pipeline(request)
+        return queries, pipeline.estimate(queries, max_items)
 
     def _capped_items(self, request: SearchRequest, max_items: int) -> int:
         return min(max_items, self.settings.app.pipeline.max_items)

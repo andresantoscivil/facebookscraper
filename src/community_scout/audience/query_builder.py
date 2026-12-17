@@ -18,11 +18,14 @@ def build_queries(
     Terms are interleaved across niches so that a `limit` keeps a spread of topics instead of
     exhausting the first niche.
     """
-    wanted = set(niches) if niches else None
-    selected = [n for n in profile.niches if wanted is None or n.name in wanted]
-    if wanted and not selected:
-        known = [n.name for n in profile.niches]
-        raise ValueError(f"No niche matches {sorted(wanted)}. Known niches: {known}")
+    if niches is not None:
+        wanted = set(niches)
+        selected = [n for n in profile.niches if n.name in wanted]
+        if wanted and not selected:
+            known = [n.name for n in profile.niches]
+            raise ValueError(f"No niche matches {sorted(wanted)}. Known niches: {known}")
+    else:
+        selected = list(profile.niches)
 
     place_list: list[str | None] = (
         list(locations) if locations is not None else list(profile.locations)
@@ -32,9 +35,9 @@ def build_queries(
 
     columns = [[(term, niche.name) for term in niche.search] for niche in selected]
     interleaved: list[tuple[str, str | None]] = []
+    interleaved.extend((term, "custom") for term in (extra_terms or []))
     for row in range(max((len(c) for c in columns), default=0)):
         interleaved.extend(column[row] for column in columns if row < len(column))
-    interleaved.extend((term, None) for term in (extra_terms or []))
 
     queries: list[SearchQuery] = []
     seen: set[tuple[str, str | None]] = set()

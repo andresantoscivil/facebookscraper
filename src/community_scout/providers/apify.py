@@ -26,7 +26,29 @@ from community_scout.providers.base import ProviderContext, ProviderError, Searc
 
 API_BASE = "https://api.apify.com/v2"
 TERMINAL = frozenset({"SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"})
+APIFY_BILLING_MSG = (
+    "Saldo do Apify esgotado. Recarregue em https://console.apify.com/billing e rode de novo."
+)
 _RUN_ID = re.compile(r"^[A-Za-z0-9]{8,32}$")
+
+
+def _apify_http_error(exc: HttpError) -> ProviderError:
+    blob = f"{exc} {exc.body or ''}".lower()
+    if exc.status_code in (402, 403) or any(
+        key in blob for key in ("usage", "credit", "billing", "limit", "exceeded")
+    ):
+        return ProviderError(APIFY_BILLING_MSG)
+    return ProviderError(f"Apify request failed: {exc}")
+
+
+def _billing_message_from_run(run: dict[str, Any]) -> str | None:
+    status = str(run.get("status") or "").upper()
+    if status != "FAILED":
+        return None
+    blob = str(run.get("statusMessage") or run.get("errorMessage") or "").lower()
+    if any(key in blob for key in ("usage", "credit", "billing", "limit", "payment")):
+        return APIFY_BILLING_MSG
+    return None
 
 
 class ApifyProvider:
@@ -89,6 +111,30 @@ class ApifyProvider:
         token = self.ctx.require_key(self.env_var)
         return {"Authorization": f"Bearer {token}"}
 
+    def account_usage(self) -> dict[str, float]:
+        """Monthly Apify spend vs limit (USD), when the token is valid."""
+        headers = self._auth_headers()
+        try:
+            payload = self.ctx.http.get_json(f"{API_BASE}/users/me/limits", headers=headers)
+        except HttpError as exc:
+            raise _apify_http_error(exc) from exc
+        data = payload.get("data") if isinstance(payload, dict) else payload
+        if not isinstance(data, dict):
+            data = payload if isinstance(payload, dict) else {}
+        used = (
+            data.get("currentUsageUsd")
+            or data.get("monthlyUsageUsd")
+            or data.get("usageUsd")
+            or 0.0
+        )
+        limit = (
+            data.get("maxMonthlyUsageUsd")
+            or data.get("monthlyUsageLimitUsd")
+            or data.get("limitUsd")
+            or 0.0
+        )
+        return {"used_usd": float(used), "limit_usd": float(limit)}
+
     def _run_charge_params(self, max_items: int) -> dict[str, Any]:
         _, high = self.unit_price()
         if not high:
@@ -114,7 +160,7 @@ class ApifyProvider:
             )["data"]
             return dict(payload)
         except HttpError as exc:
-            raise ProviderError(f"Apify request failed: {exc}") from exc
+            raise _apify_http_error(exc) from exc
 
     def get_run(self, run_id: str, *, wait_for_finish: int = 0) -> dict[str, Any]:
         if not _RUN_ID.match(run_id):
@@ -128,10 +174,13 @@ class ApifyProvider:
             )["data"]
             return dict(payload)
         except HttpError as exc:
-            raise ProviderError(f"Apify request failed: {exc}") from exc
+            raise _apify_http_error(exc) from exc
 
     def result_from_run(self, run: dict[str, Any], *, max_items: int) -> SearchResult:
         result = SearchResult(requests_made=1)
+        billing = _billing_message_from_run(run)
+        if billing:
+            raise ProviderError(billing)
         status = run.get("status")
         if status not in (None, "SUCCEEDED"):
             result.warnings.append(f"Apify run ended with status {status}")
@@ -148,7 +197,7 @@ class ApifyProvider:
             )
             result.requests_made += 1
         except HttpError as exc:
-            raise ProviderError(f"Apify request failed: {exc}") from exc
+            raise _apify_http_error(exc) from exc
         for item in items if isinstance(items, list) else []:
             community = self.to_community(item)
             if community:
@@ -179,7 +228,7 @@ class ApifyProvider:
                 )["data"]
                 result.requests_made += 1
             except HttpError as exc:
-                raise ProviderError(f"Apify request failed: {exc}") from exc
+                raise _apify_http_error(exc) from exc
 
         collected = self.result_from_run(run, max_items=max_items)
         result.communities = collected.communities

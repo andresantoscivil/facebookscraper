@@ -70,11 +70,14 @@ class Pipeline:
         discovery: DiscoveryProvider,
         enricher: EnrichmentProvider | None,
         config: PipelineConfig,
+        *,
+        filter_overrides: dict[str, float | int | bool | None] | None = None,
     ) -> None:
         self.profile = profile
         self.discovery = discovery
         self.enricher = enricher
         self.config = config
+        self.filter_overrides = filter_overrides or {}
         self.scorer = Scorer(profile)
 
     def estimate(self, queries: list[SearchQuery], max_items: int) -> CostEstimate:
@@ -112,8 +115,13 @@ class Pipeline:
         if not force and max_spend_usd is not None:
             check_budget(estimate, max_spend_usd)
 
+        min_members = self.filter_overrides.get("min_members")
+        if min_members is None:
+            min_members = self.config.min_members
         found = self.discovery.search(
-            queries, max_items=max_items, min_members=self.config.min_members or None
+            queries,
+            max_items=max_items,
+            min_members=int(min_members) if min_members else None,
         )
         return self.finish_with_discovery(report, found)
 
@@ -125,7 +133,7 @@ class Pipeline:
         if self.enricher and candidates:
             candidates = self._enrich_top(candidates, report)
 
-        report.results = self._filter_and_rank(candidates)
+        report.results, report.dropped = self._filter_and_rank(candidates)
         report.kept = len(report.results)
         report.finished_at = utcnow()
         return report
@@ -142,19 +150,35 @@ class Pipeline:
         by_key = {c.key: c for c in enriched.communities}
         return [by_key.get(c.key, c) for c in candidates]
 
-    def _filter_and_rank(self, candidates: list[Community]) -> list[ScoredCommunity]:
+    def _filter_and_rank(
+        self, candidates: list[Community]
+    ) -> tuple[list[ScoredCommunity], dict[str, int]]:
         cfg = self.config
+        min_members = self.filter_overrides.get("min_members")
+        if min_members is None:
+            min_members = cfg.min_members
+        min_score = self.filter_overrides.get("min_score")
+        if min_score is None:
+            min_score = cfg.min_score
+        drop_foreign = self.filter_overrides.get("drop_foreign")
+        if drop_foreign is None:
+            drop_foreign = cfg.drop_foreign
+
+        dropped = {"min_members": 0, "min_score": 0, "foreign": 0}
         kept: list[ScoredCommunity] = []
         for item in self.scorer.rank(candidates):
             members = item.community.member_count
-            if members is not None and members < cfg.min_members:
+            if members is not None and members < int(min_members):
+                dropped["min_members"] += 1
                 continue
-            if cfg.drop_foreign and item.score.us_fit == 0.0:
+            if drop_foreign and item.score.us_fit == 0.0:
+                dropped["foreign"] += 1
                 continue
-            if item.score.total < cfg.min_score:
+            if item.score.total < float(min_score):
+                dropped["min_score"] += 1
                 continue
             kept.append(item)
         kept = kept[: cfg.max_results]
         for index, item in enumerate(kept, start=1):
             item.rank = index
-        return kept
+        return kept, dropped
